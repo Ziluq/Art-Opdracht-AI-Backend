@@ -15,6 +15,13 @@ python -m pip install -r requirements.txt
 
 On Windows, activate the environment with `.venv\Scripts\activate`.
 
+## Folders
+
+/app voor de applicatie
+/app/util voor dingen zoals de database handler en de api handler
+/app/routes voor alle routes met de front end. 
+
+
 ## Run locally
 
 ```bash
