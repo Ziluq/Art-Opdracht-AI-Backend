@@ -1,9 +1,18 @@
 # Art-Opdracht-AI-Backend
 Dit is de backend applicatie voor de Art opdracht van de Minor AI for society.
 
-FastAPI-backend. Er zijn nog geen routes; wel clients voor de GPU-nodes
-(beeldgeneratie, chat en LoRA-training).
+FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-training).
 
+## Routes
+
+| Route | Wat |
+|-------|-----|
+| `GET /api/portfolio` | Alle werken, nieuwste eerst |
+| `POST /api/portfolio` | Werk uploaden (multipart: `title`, `medium`, `image`, optioneel `description`, `tags` herhaald) |
+| `GET /api/portfolio/images/<bestand>` | De afbeelding van een werk |
+
+Elke gebruiker krijgt een eigen map: `PORTFOLIO_DIR/<user_id>/<id>.json` +
+`images/<id>.<ext>`. Er is nog geen login, dus alles komt in de map `test`.
 ## Setup
 
 Requires Python 3.10 or newer.
@@ -26,6 +35,7 @@ Vul daarna `.env` in:
 | `INFERENCE_CERT` | Alle node-certs in één bestand: `cat node1.pem node2.pem > certs/nodes.pem` |
 | `TOOLKIT_AUTH` | `AI_TOOLKIT_AUTH` van ai-toolkit |
 | `LORA_DIR` | Map waar LoRA's als `<sha256>.safetensors` staan (standaard `data/loras`) |
+| `PORTFOLIO_DIR` | Map voor portfolio-uploads (standaard `data/portfolio`) |
 
 ## Folders
 
@@ -88,4 +98,6 @@ uvicorn app:app --reload --env-file .env
 
 The server runs at http://127.0.0.1:8000. Interactive API documentation is
 available at http://127.0.0.1:8000/docs and http://127.0.0.1:8000/redoc.
-The root URL returns 404 until a route is added.
+The root URL returns 404; the routes live under `/api`.
+
+Backend en frontend samen starten (zonder Docker): `python run.py`.

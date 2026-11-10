@@ -37,10 +37,10 @@ function Overview({ count }) {
 function Settings() {
   return (
     <section>
-      <PageHeading title="Instellingen" subtitle="De lokale werkruimte van Student Fontys." />
+      <PageHeading title="Instellingen" subtitle="De werkruimte van Student Fontys." />
       <article className="panel overview-card">
-        <h2>Lokale demomodus</h2>
-        <p className="subtitle">Je eigen kunstwerken en bewaarde inspiratie blijven in dit browserprofiel. Het AI Atelier geeft voorbeeldreacties en maakt een beeld met kleuren uit je gekozen werk.</p>
+        <h2>Demomodus</h2>
+        <p className="subtitle">Je kunstwerken staan in je portfolio. Bewaarde inspiratie blijft in dit browserprofiel. Het AI Atelier geeft voorbeeldreacties en maakt een beeld met kleuren uit je gekozen werk.</p>
       </article>
     </section>
   )
@@ -132,7 +132,7 @@ export default function App() {
       </header>
       <main id="main" className={page === 'portfolio' ? 'main-portfolio' : 'main-content'} tabIndex="-1" ref={main}>
         {page !== 'portfolio' && <p className="eyebrow breadcrumb">ArtLab&nbsp; / &nbsp;{pageNames[page] ?? 'Werkruimte'}</p>}
-        {storageError && <p className="error" role="alert">Eerder opgeslagen werk kon niet worden geladen. Controleer de lokale opslag van je browser.</p>}
+        {storageError && <p className="error" role="alert">Je portfolio kon niet worden geladen. Ververs de pagina om het opnieuw te proberen.</p>}
         {content}
       </main>
     </div>

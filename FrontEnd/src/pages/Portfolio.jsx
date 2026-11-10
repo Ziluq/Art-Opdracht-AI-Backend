@@ -48,17 +48,14 @@ function AddWorkDialog({ onAdd, onClose }) {
     setSaving(true)
     setError('')
     const work = {
-      id: crypto.randomUUID(),
       title, medium, image,
-      date: new Date().toISOString(),
       description: form.get('description').trim(),
       tags: [...new Set(form.get('tags').split(',').map((tag) => tag.trim()).filter(Boolean))].slice(0, 6),
     }
     try {
-      await addWork(work)
-      onAdd(work)
-    } catch {
-      setError('Opslaan is mislukt. Controleer of je browser lokale opslag toestaat en probeer opnieuw.')
+      onAdd(await addWork(work))
+    } catch (problem) {
+      setError(problem.message)
       savingNow.current = false
       setSaving(false)
     }
@@ -74,7 +71,6 @@ function AddWorkDialog({ onAdd, onClose }) {
           <h2 id="add-heading">Werk toevoegen</h2>
           <button type="button" className="icon-button" aria-label="Sluiten" disabled={saving} onClick={onClose}>×</button>
         </div>
-        <p className="subtitle">Je afbeelding wordt in deze browser bewaard.</p>
         <fieldset className="form-fields" disabled={saving}>
           <label>Titel <input name="title" required maxLength="80" placeholder="Bijv. Studie in blauw" /></label>
           <label>Medium <input name="medium" required maxLength="48" placeholder="Bijv. Collage" /></label>

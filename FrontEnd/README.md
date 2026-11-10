@@ -32,7 +32,7 @@ Open opnieuw **http://localhost:5173**. Stop de ontwikkelserver eerst als die no
 
 ## Lokale gegevens en integratiepunten
 
-- `src/services/portfolio.js` biedt `listWorks()` en `addWork(work)`. Die lezen en schrijven nu in IndexedDB. Een werk heeft `id`, `title`, `medium`, `date` (ISO), `description`, `tags` en `image` (nu een lokale data-URL). Bij een backend kan deze module de opslag en het uploaden overnemen en een permanente afbeeldings-URL teruggeven. Voorbeeldwerken in `src/data.js` hebben een `palette` in plaats van `image`.
+- `src/services/portfolio.js` biedt `listWorks()` en `addWork(work)`. Die praten met de backend via `/api/portfolio` (Vite en nginx sturen `/api` door naar de backend op poort 8000). Een werk heeft `id`, `title`, `medium`, `date` (ISO), `description`, `tags` en `image` (een URL van de backend). Voorbeeldwerken in `src/data.js` hebben een `palette` in plaats van `image`.
 - `src/services/atelier.js` bevat de asynchrone adapters `discussWork({ message, references })` → antwoordtekst en `generateArtwork({ references, variation })` → `{ image, title }`. Hier kan het team later een lokaal AI-model aansluiten. De huidige chat kiest voorbeeldreacties op basis van trefwoorden en titels. De generatie gebruikt Canvas en de kleuren uit geselecteerd werk.
 - Favoriete inspiratie wordt per browserprofiel in `localStorage` bewaard. Chat en het generatieresultaat blijven beschikbaar zolang het betreffende Atelier-scherm open is. Download het PNG-bestand als je het resultaat wilt bewaren.
 - Een kopie van de projectmap bevat de broncode en voorbeeldwerken. Zelf toegevoegd werk blijft in het browserprofiel waarin het is opgeslagen.
