@@ -8,7 +8,7 @@ FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-trai
 | Route | Wat |
 |-------|-----|
 | `GET /api/portfolio` | Alle werken, nieuwste eerst |
-| `POST /api/portfolio` | Werk uploaden (multipart: `title`, `medium`, `image`, optioneel `description`, `tags` herhaald) |
+| `POST /api/portfolio` | Werk uploaden (multipart: `title`, `image`, optioneel `medium`, `description`, `tags` herhaald) |
 | `GET /api/portfolio/images/<bestand>` | De afbeelding van een werk |
 
 Elke gebruiker krijgt een eigen map: `PORTFOLIO_DIR/<user_id>/<id>.json` +

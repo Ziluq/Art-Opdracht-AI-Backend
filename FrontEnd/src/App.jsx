@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { PageHeading } from './components.jsx'
-import { seedWorks } from './data.js'
 import { listWorks } from './services/portfolio.js'
 import Portfolio from './pages/Portfolio.jsx'
 import WorkDetail from './pages/WorkDetail.jsx'
@@ -54,7 +53,7 @@ export default function App() {
   const main = useRef(null)
   const previousRoute = useRef(route)
   const [, page, id] = route.split('/')
-  const works = [...customWorks, ...seedWorks]
+  const works = customWorks
   const work = works.find((item) => item.id === id)
   const active = page === 'werk' ? 'portfolio' : page
 

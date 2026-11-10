@@ -25,17 +25,17 @@ Open opnieuw **http://localhost:5173**. Stop de ontwikkelserver eerst als die no
 ## Demo in een paar minuten
 
 1. Kies **Werk toevoegen**, geef een titel en medium op en selecteer een lokale afbeelding. JPG, PNG, WebP, GIF en AVIF tot 12 MB worden ondersteund. Voeg optioneel een beschrijving en thema’s toe.
-2. Kies **Bewaar werk**. Het detail opent meteen. Ververs de pagina om de lokale opslag te demonstreren.
+2. Kies **Bewaar werk**. Het detail opent meteen. Ververs de pagina: je werk blijft staan.
 3. Kies **Bespreek met AI**. Je werk verschijnt als referentie. Vraag bijvoorbeeld “Hoe kan ik meer contrast toevoegen?” om een voorbeeldreactie te krijgen.
 4. Kies **Genereer kunstwerk**. ArtLab maakt lokaal een geometrische compositie met kleuren uit je referentiewerk. Je kunt een variant maken en het resultaat als PNG downloaden.
 5. Open **Inspiratie**. Filter bijvoorbeeld op **Fotografie**, zoek op titel of bewaar een kaart. **Start uitdaging** opent een gesprek over de materiaalopdracht.
 
 ## Lokale gegevens en integratiepunten
 
-- `src/services/portfolio.js` biedt `listWorks()` en `addWork(work)`. Die praten met de backend via `/api/portfolio` (Vite en nginx sturen `/api` door naar de backend op poort 8000). Een werk heeft `id`, `title`, `medium`, `date` (ISO), `description`, `tags` en `image` (een URL van de backend). Voorbeeldwerken in `src/data.js` hebben een `palette` in plaats van `image`.
+- `src/services/portfolio.js` biedt `listWorks()` en `addWork(work)`. Die praten met de backend via `/api/portfolio` (Vite en nginx sturen `/api` door naar de backend op poort 8000). Een werk heeft `id`, `title`, `medium`, `date` (ISO), `description`, `tags` en `image` (een URL van de backend).
 - `src/services/atelier.js` bevat de asynchrone adapters `discussWork({ message, references })` → antwoordtekst en `generateArtwork({ references, variation })` → `{ image, title }`. Hier kan het team later een lokaal AI-model aansluiten. De huidige chat kiest voorbeeldreacties op basis van trefwoorden en titels. De generatie gebruikt Canvas en de kleuren uit geselecteerd werk.
 - Favoriete inspiratie wordt per browserprofiel in `localStorage` bewaard. Chat en het generatieresultaat blijven beschikbaar zolang het betreffende Atelier-scherm open is. Download het PNG-bestand als je het resultaat wilt bewaren.
-- Een kopie van de projectmap bevat de broncode en voorbeeldwerken. Zelf toegevoegd werk blijft in het browserprofiel waarin het is opgeslagen.
+- Een kopie van de projectmap bevat de broncode. Toegevoegd werk staat op de backend, in `data/portfolio/`.
 
 ## Ontwerpreferenties
 

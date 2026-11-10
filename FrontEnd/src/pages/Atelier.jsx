@@ -9,7 +9,7 @@ const exampleConversation = [
 ]
 
 export default function Atelier({ works, selected, challenge }) {
-  const [referenceIds, setReferenceIds] = useState(() => selected ? [selected.id] : ['vormstudie', 'tussenruimte'])
+  const [referenceIds, setReferenceIds] = useState(() => selected ? [selected.id] : [])
   const [messages, setMessages] = useState(() => selected || challenge ? [{
     role: 'assistant',
     text: selected

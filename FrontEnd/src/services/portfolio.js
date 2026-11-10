@@ -9,7 +9,7 @@ async function request(url, options) {
 export const listWorks = () => request('/api/portfolio')
 
 // Geeft het opgeslagen werk terug, met id, date en een permanente image-URL van de backend.
-export async function addWork({ image, tags, ...fields }) {
+export async function addWork({ image, tags = [], ...fields }) {
   const form = new FormData()
   for (const [key, value] of Object.entries(fields)) form.append(key, value)
   tags.forEach((tag) => form.append('tags', tag))

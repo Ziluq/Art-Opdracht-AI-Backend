@@ -57,8 +57,8 @@ def get_image(name: Annotated[str, Path(pattern=r"^[0-9a-f]{32}\.(jpg|png|gif|we
 @router.post("", status_code=201)
 async def add_work(
     title: Annotated[str, Form(min_length=1, max_length=80)],
-    medium: Annotated[str, Form(min_length=1, max_length=48)],
     image: Annotated[UploadFile, File()],
+    medium: Annotated[str, Form(max_length=48)] = "",
     description: Annotated[str, Form(max_length=800)] = "",
     tags: Annotated[list[str], Form()] = [],
 ):
