@@ -39,26 +39,17 @@ function AddWorkDialog({ onAdd, onClose }) {
     if (savingNow.current || reading) return
     const form = new FormData(event.currentTarget)
     const title = form.get('title').trim()
-    const medium = form.get('medium').trim()
-    if (!title || !medium || !image) {
-      setError('Vul een titel en medium in en kies een geldige afbeelding.')
+    if (!title || !image) {
+      setError('Vul een titel in en kies een geldige afbeelding.')
       return
     }
     savingNow.current = true
     setSaving(true)
     setError('')
-    const work = {
-      id: crypto.randomUUID(),
-      title, medium, image,
-      date: new Date().toISOString(),
-      description: form.get('description').trim(),
-      tags: [...new Set(form.get('tags').split(',').map((tag) => tag.trim()).filter(Boolean))].slice(0, 6),
-    }
     try {
-      await addWork(work)
-      onAdd(work)
-    } catch {
-      setError('Opslaan is mislukt. Controleer of je browser lokale opslag toestaat en probeer opnieuw.')
+      onAdd(await addWork({ title, image }))
+    } catch (problem) {
+      setError(problem.message)
       savingNow.current = false
       setSaving(false)
     }
@@ -74,15 +65,11 @@ function AddWorkDialog({ onAdd, onClose }) {
           <h2 id="add-heading">Werk toevoegen</h2>
           <button type="button" className="icon-button" aria-label="Sluiten" disabled={saving} onClick={onClose}>×</button>
         </div>
-        <p className="subtitle">Je afbeelding wordt in deze browser bewaard.</p>
         <fieldset className="form-fields" disabled={saving}>
           <label>Titel <input name="title" required maxLength="80" placeholder="Bijv. Studie in blauw" /></label>
-          <label>Medium <input name="medium" required maxLength="48" placeholder="Bijv. Collage" /></label>
           <label>Afbeelding <input type="file" required accept={imageTypes.join(',')} onChange={pickImage} /></label>
           <small>JPG, PNG, WebP, GIF of AVIF · maximaal 12 MB</small>
           {image && <img className="upload-preview" src={image} alt="Voorbeeld van gekozen afbeelding" />}
-          <label>Beschrijving <textarea name="description" rows="2" maxLength="800" /></label>
-          <label>Thema’s <input name="tags" maxLength="140" placeholder="Bijv. Kleur, Vorm" /></label>
         </fieldset>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
@@ -125,7 +112,7 @@ export default function Portfolio({ works, onAdd }) {
             <p className="subtitle" role="status">{results.length} {results.length === 1 ? 'kunstwerk' : 'kunstwerken'}</p>
           </div>
           <div className="portfolio-tools flex flex-wrap items-center gap-3">
-            <Search label="Zoek op titel, medium of thema…" value={query} onChange={setQuery} />
+            <Search label="Zoek op titel…" value={query} onChange={setQuery} />
             <div className="flex gap-3" role="group" aria-label="Volgorde">
               <button className="pill" aria-pressed={!latest} onClick={() => setLatest(false)}>Alles</button>
               <button className="pill" aria-pressed={latest} onClick={() => setLatest(true)}>Nieuwste</button>
@@ -136,7 +123,9 @@ export default function Portfolio({ works, onAdd }) {
           <div className="portfolio-grid" aria-label="Kunstwerken">
             {results.map((work) => <WorkCard key={work.id} work={work} />)}
           </div>
-        ) : <p className="empty-state" role="status">Geen kunstwerken gevonden. Probeer een andere zoekterm.</p>}
+        ) : <p className="empty-state" role="status">{works.length
+          ? 'Geen kunstwerken gevonden. Probeer een andere zoekterm.'
+          : 'Je portfolio is nog leeg. Kies Werk toevoegen om je eerste werk te uploaden.'}</p>}
       </div>
       {adding && <AddWorkDialog onClose={() => setAdding(false)} onAdd={(work) => {
         setAdding(false)

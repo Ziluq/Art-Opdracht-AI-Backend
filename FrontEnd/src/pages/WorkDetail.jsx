@@ -6,7 +6,7 @@ export default function WorkDetail({ work, loading }) {
       <a className="text-link back-link" href="#/portfolio">← Terug naar portfolio</a>
       {work ? (
         <>
-          <PageHeading title={work.title} subtitle={work.medium + '  •  ' + work.date.slice(0, 4) + '  •  Persoonlijk project'} />
+          <PageHeading title={work.title} subtitle={[work.medium, work.date.slice(0, 4), 'Persoonlijk project'].filter(Boolean).join('  •  ')} />
           <div className="detail-grid">
             <Art work={work} detail />
             <article className="panel work-info">

@@ -6,4 +6,5 @@ services:
     volumes: ["./certs:/app/certs:ro", "./data:/app/data"]
   frontend:
     build: ./FrontEnd
+    depends_on: [backend]
     ports: ["5173:80"]
