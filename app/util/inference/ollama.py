@@ -1,8 +1,7 @@
-"""Client voor Ollama (chat-assistent en sparringpartner).
+"""Client voor Ollama (chat-assistent en sparringpartner), poort 11434 op elke node.
 
-Een node is een index, net als in imagegen. OLLAMA_URLS volgt de volgorde van INFERENCE_URLS; laat een
-plek leeg voor een node zonder Ollama (AMD op Windows). Ollama heeft geen wachtwoord: alleen de backend
-mag erbij kunnen (lokaal netwerk of proxy).
+Een node is een index in imagegen.HOSTS. Ollama heeft geen wachtwoord: alleen de backend mag erbij
+kunnen (firewall/VPN).
 """
 
 import asyncio
@@ -10,16 +9,15 @@ import os
 
 import httpx
 
-from app.util.inference.imagegen import node_urls
+from app.util.inference.imagegen import HOSTS, NODES
 
-URLS = node_urls("OLLAMA_URLS", "INFERENCE_URLS", port=11434)  # leeg = zelfde IP's als de inference-server
-NODES = [n for n, u in enumerate(URLS) if u]
+PORT = 11434
 
 client = httpx.AsyncClient(timeout=300)  # eerste vraag laadt het model, dat duurt even
 
 
 def _url(node, path):
-    return URLS[node] + path
+    return f"{HOSTS[node]}:{PORT}{path}"
 
 
 def _tag(model):
@@ -49,11 +47,20 @@ async def loaded(node):
     return [m["name"] for m in (await _get(node, "/api/ps"))["models"]]
 
 
+async def available(node):
+    try:
+        return (await client.get(_url(node, "/api/version"), timeout=5)).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 async def unload(node):
-    """Haalt alle Ollama-modellen van de GPU, bv. voor een training."""
-    if node not in NODES:
+    """Haalt alle Ollama-modellen van de GPU, bv. voor een training. Geen Ollama op de node: niets te doen."""
+    try:
+        models = await loaded(node)
+    except httpx.ConnectError:
         return
-    for m in await loaded(node):
+    for m in models:
         r = await client.post(_url(node, "/api/generate"), json={"model": m, "keep_alive": 0})
         r.raise_for_status()
 

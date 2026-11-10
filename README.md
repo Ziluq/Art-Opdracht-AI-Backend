@@ -10,9 +10,12 @@ FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-trai
 | `GET /api/portfolio` | Alle werken, nieuwste eerst |
 | `POST /api/portfolio` | Werk uploaden (multipart: `title`, `image`, optioneel `medium`, `description`, `tags` herhaald) |
 | `GET /api/portfolio/images/<bestand>` | De afbeelding van een werk |
+| `DELETE /api/portfolio/<id>` | Werk en afbeelding verwijderen (`204`, of `404` als het werk niet bestaat) |
 
-Elke gebruiker krijgt een eigen map: `PORTFOLIO_DIR/<user_id>/<id>.json` +
-`images/<id>.<ext>`. Er is nog geen login, dus alles komt in de map `test`.
+De gegevens van een werk staan in SQLite (tabel `works`), de afbeelding in
+`PORTFOLIO_DIR/<user_id>/images/<id>.<ext>`. Elke route ziet alleen de werken van de
+huidige gebruiker uit `app/util/users.py` (`current_user`). Er is nog geen login, dus
+die geeft nu altijd de placeholder `testuser`; met login verandert alleen die functie.
 ## Setup
 
 Requires Python 3.10 or newer.
@@ -30,19 +33,23 @@ Vul daarna `.env` in:
 
 | Variabele | Betekenis |
 |-----------|-----------|
-| `INFERENCE_URLS` | Komma-gescheiden, per node een IP (http op poort 8000), `IP:poort` of volledige URL |
-| `OLLAMA_URLS` | Leeg = zelfde IP's op poort 11434. Anders zelfde volgorde; lege plek = geen Ollama |
-| `TOOLKIT_URLS` | Leeg = zelfde IP's op poort 8675. Anders zelfde volgorde; lege plek = geen ai-toolkit |
+| `INFERENCE_HOSTS` | Komma-gescheiden, per GPU-node een IP (http) of adres met scheme (`https://node1.example.nl`) |
 | `INFERENCE_API_KEY` | `API_KEY` van de inference-server |
 | `TOOLKIT_AUTH` | `AI_TOOLKIT_AUTH` van ai-toolkit |
 | `LORA_DIR` | Map waar LoRA's als `<sha256>.safetensors` staan (standaard `data/loras`) |
-| `PORTFOLIO_DIR` | Map voor portfolio-uploads (standaard `data/portfolio`) |
+| `PORTFOLIO_DIR` | Map voor de afbeeldingen van portfolio-uploads (standaard `data/portfolio`) |
+| `DB_PATH` | SQLite-database (standaard `data/app.db`) |
 
 ## Folders
 
 /app voor de applicatie (`app/__init__.py` maakt de FastAPI-app)
 /app/util voor dingen zoals de database handler en de api handler
 /app/util/inference voor de clients van de GPU-nodes
+/app/util/litesqldb.py: lichte SQLite-opslag voor portfolio-werken, LoRA's (tabel uit de
+inference-docs), services per host (`nodes.services()` schrijft die weg) en trainingsjobs.
+Alles wat van iemand is heeft een `user_id`; `get_lora` en `delete_lora` vragen die mee,
+zodat niemand andermans LoRA kan gebruiken.
+Staat los van de permanente `db.py` uit een andere branch; later samenvoegen.
 /app/routes voor alle routes met de front end.
 /FrontEnd voor de ArtLab-frontend (React + Vite, eigen Dockerfile, zie `FrontEnd/README.md`).
 
@@ -62,22 +69,24 @@ docker compose up --build
 
 ## GPU-nodes
 
-Een node is een index: plek 0 in `INFERENCE_URLS`, `OLLAMA_URLS` en `TOOLKIT_URLS`
-is node 0. Elke client heeft een `pick_node()` die een geschikte node kiest; nodes die
-trainen worden overgeslagen, en nodes zonder die dienst ook.
+Een node is een index in `INFERENCE_HOSTS`. Een node hoeft niet alle drie de services
+te draaien: weigert een host de verbinding op een poort, dan draait die service daar
+niet en slaan de clients hem over. Elke client heeft een `pick_node()` die een
+geschikte node met zijn service kiest; nodes die trainen worden overgeslagen.
+`nodes.services()` geeft per host welke services antwoorden.
 
-| Module | Service | Waarvoor |
-|--------|---------|----------|
-| `imagegen.py` | eigen inference-server (API key) | Beelden genereren met LoRA's |
-| `ollama.py` | Ollama (geen auth) | Chat-assistent en sparringpartner |
-| `toolkit.py` | ai-toolkit | LoRA's trainen (alleen NVIDIA-nodes) |
+| Module | Service | Poort | Waarvoor |
+|--------|---------|-------|----------|
+| `imagegen.py` | eigen inference-server (API key) | 8000 | Beelden genereren met LoRA's |
+| `ollama.py` | Ollama (geen auth) | 11434 | Chat-assistent en sparringpartner |
+| `toolkit.py` | ai-toolkit | 8675 | LoRA's trainen |
 
 Op het lokale netwerk praat de backend gewoon HTTP met de IP's. Zet dan op elke
 node `STACK_BIND=0.0.0.0` in de `.env` van de inference-stack, anders luisteren de
 poorten alleen op `127.0.0.1`. Let op: de API-sleutel en de LoRA's gaan dan leesbaar
 over het netwerk, en Ollama en ai-toolkit hebben (deels) geen auth. Zet de poorten
-dus alleen open voor de backend. Buiten het lokale netwerk: een https-URL van een
-proxy per node.
+dus alleen open voor de backend. Buiten het lokale netwerk: zet `https://` voor het
+adres en een proxy op elke node.
 
 Voorbeeld:
 

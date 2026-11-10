@@ -1,8 +1,8 @@
 """Client voor onze eigen inference-server (beeldgeneratie met LoRA).
 
-Een node is een index in INFERENCE_URLS. OLLAMA_URLS en TOOLKIT_URLS volgen dezelfde volgorde.
-Vul per node een IP in (lokaal netwerk, http) of de https-URL van de proxy van die node.
-Kies een node met `pick_node(model)`.
+Een node is een index in HOSTS. Een node draait een of meer van: deze server (poort 8000), Ollama (11434)
+en ai-toolkit (8675). Elke client checkt zelf of zijn service er is: weigert de host de verbinding, dan
+draait die service daar niet. `nodes.services()` geeft het overzicht. Kies een node met `pick_node(model)`.
 LoRA's staan in de backend als LORA_DIR/<sha256>.safetensors; de sha is ook het id op de node.
 """
 
@@ -13,17 +13,14 @@ from pathlib import Path
 
 import httpx
 
-
-def node_urls(*env_vars, port):
-    """Komma-lijst uit de eerste gevulde env-variabele. Een kaal IP wordt http://<ip>:<port>, een IP met
-    poort http://<ip:poort>; een volledige URL blijft zoals hij is. Lege plekken blijven leeg."""
-    raw = next((os.environ[v] for v in env_vars if os.environ.get(v, "").strip()), "")
-    urls = [u.strip().rstrip("/") for u in raw.split(",")] if raw.strip() else []
-    return [u if not u or "://" in u else f"http://{u}" if ":" in u else f"http://{u}:{port}" for u in urls]
-
-
-URLS = [u for u in node_urls("INFERENCE_URLS", port=8000) if u]
-NODES = range(len(URLS))
+# Per node een IP (lokaal netwerk, http) of een adres met scheme, bv. https://node1.example.nl
+HOSTS = [
+    h if "://" in h else f"http://{h}"
+    for h in (h.strip().rstrip("/") for h in os.environ.get("INFERENCE_HOSTS", "").split(","))
+    if h
+]
+NODES = range(len(HOSTS))
+PORT = 8000
 LORA_DIR = Path(os.environ.get("LORA_DIR", "data/loras"))
 
 client = httpx.AsyncClient(
@@ -41,7 +38,7 @@ class InferenceError(Exception):
 
 
 def _url(node, path):
-    return URLS[node] + path
+    return f"{HOSTS[node]}:{PORT}{path}"
 
 
 def _check(r):
@@ -104,7 +101,10 @@ async def delete_lora(sha):
     """Verwijdert de LoRA van alle nodes (AVG). Probeert ze allemaal en gooit daarna de eerste fout."""
 
     async def one(n):
-        return _check(await client.delete(_url(n, f"/v1/loras/{sha}"))).json()["deleted"]
+        try:
+            return _check(await client.delete(_url(n, f"/v1/loras/{sha}"))).json()["deleted"]
+        except httpx.ConnectError:  # geen server = geen container = LoRA-geheugen (tmpfs) is al leeg
+            return False
 
     for res in await asyncio.gather(*(one(n) for n in NODES), return_exceptions=True):
         if isinstance(res, BaseException):
@@ -120,8 +120,12 @@ async def models(node):
 
 
 async def unload(node):
-    """Haalt het model van de GPU. Sluit achteraan in de wachtrij aan, dus wacht ook op de taken ervoor."""
-    return await _submit(node, "/v1/unload")
+    """Haalt het model van de GPU. Sluit achteraan in de wachtrij aan, dus wacht ook op de taken ervoor.
+    Geen inference-server op de node: niets te doen."""
+    try:
+        return await _submit(node, "/v1/unload")
+    except httpx.ConnectError:
+        return None
 
 
 async def health(node):

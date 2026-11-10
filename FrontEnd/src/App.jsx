@@ -95,11 +95,16 @@ export default function App() {
     window.location.hash = '/werk/' + work.id
   }
 
+  function onDelete(id) {
+    setCustomWorks((current) => current.filter((item) => item.id !== id))
+    window.location.hash = '/portfolio'
+  }
+
   let content
   switch (page) {
     case 'overzicht': content = <Overview count={works.length} />; break
     case 'portfolio': content = <Portfolio works={works} onAdd={onAdd} />; break
-    case 'werk': content = <WorkDetail work={work} loading={loading} />; break
+    case 'werk': content = <WorkDetail work={work} loading={loading} onDelete={onDelete} />; break
     case 'inspiratie': content = <Inspiration />; break
     case 'atelier':
       content = loading && id && id !== 'uitdaging' && !work
