@@ -1,6 +1,46 @@
+import { useState } from 'react'
 import { Art, PageHeading } from '../components.jsx'
+import { deleteWork } from '../services/portfolio.js'
 
-export default function WorkDetail({ work, loading }) {
+function DeleteWork({ work, onDelete }) {
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState('')
+
+  async function remove() {
+    setDeleting(true)
+    setError('')
+    try {
+      await deleteWork(work.id)
+      onDelete(work.id)
+    } catch (e) {
+      setError(e.message)
+      setDeleting(false)
+    }
+  }
+
+  if (!confirming) {
+    return (
+      <div className="detail-delete">
+        <button type="button" className="text-link" onClick={() => setConfirming(true)}>Werk verwijderen</button>
+      </div>
+    )
+  }
+  return (
+    <div className="detail-delete">
+      <p className="subtitle">Het werk en de afbeelding verdwijnen definitief uit je portfolio.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="pill danger" disabled={deleting} onClick={remove}>
+          {deleting ? 'Verwijderen…' : 'Verwijder werk'}
+        </button>
+        <button type="button" className="pill" disabled={deleting} autoFocus onClick={() => setConfirming(false)}>Werk houden</button>
+      </div>
+    </div>
+  )
+}
+
+export default function WorkDetail({ work, loading, onDelete }) {
   return (
     <section>
       <a className="text-link back-link" href="#/portfolio">← Terug naar portfolio</a>
@@ -23,6 +63,7 @@ export default function WorkDetail({ work, loading }) {
                 <h3>Ontdek wat dit werk zegt over je stijl en creatieve keuzes.</h3>
                 <a className="pill primary" href={'#/atelier/' + work.id}>✦ Bespreek met AI</a>
               </div>
+              <DeleteWork key={work.id} work={work} onDelete={onDelete} />
             </article>
           </div>
         </>

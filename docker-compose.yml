@@ -3,7 +3,7 @@ services:
     build: .
     env_file: .env
     ports: ["8000:8000"]
-    volumes: ["./certs:/app/certs:ro", "./data:/app/data"]
+    volumes: ["./data:/app/data"]
   frontend:
     build: ./FrontEnd
     depends_on: [backend]

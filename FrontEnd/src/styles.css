@@ -57,6 +57,8 @@ main:focus { outline: none; }
 .pill[aria-pressed="true"] { background: var(--blue-tint); color: #273e68; border-color: #9bacc7; }
 .pill.primary { background: #202124; color: white; border-color: #202124; }
 .pill.primary:hover:not(:disabled) { background: var(--color-accent); border-color: var(--color-accent); }
+.pill.danger { background: #a43334; color: white; border-color: #a43334; }
+.pill.danger:hover:not(:disabled) { background: #852b2c; border-color: #852b2c; }
 .text-link { color: #2b477a; font-size: .84rem; font-weight: 700; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .search-field { min-height: 42px; padding: .55rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color: var(--color-muted); }
@@ -115,6 +117,9 @@ main:focus { outline: none; }
 .tag-2 { background: #d8e9b5; }
 .detail-cta { margin-top: 1.65rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
 .detail-cta .pill { margin-top: 1.15rem; }
+.detail-delete { margin-top: 1.65rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+.detail-delete .subtitle { margin-bottom: .9rem; }
+.detail-delete .text-link { min-height: 44px; }
 
 .challenge { position: relative; overflow: hidden; isolation: isolate; border-radius: var(--radius); background: linear-gradient(105deg, #527da5, #344b78); color: #fff; }
 .challenge-copy { position: relative; padding: clamp(1.4rem, 3vw, 2.3rem); max-width: 72%; }
