@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
-import { PageHeading } from './components.jsx'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { PageHeading, TrainingStatus, isActive } from './components.jsx'
 import { listWorks } from './services/portfolio.js'
+import { listTrainings } from './services/ai.js'
 import Portfolio from './pages/Portfolio.jsx'
 import WorkDetail from './pages/WorkDetail.jsx'
 import Inspiration from './pages/Inspiration.jsx'
 import Atelier from './pages/Atelier.jsx'
+import Loras from './pages/Loras.jsx'
 
 const navigation = [
   ['overzicht', 'Overzicht'],
   ['portfolio', 'Mijn portfolio'],
+  ['loras', 'Mijn LoRA’s'],
   ['atelier', 'AI Atelier'],
   ['inspiratie', 'Inspiratie'],
   ['instellingen', 'Instellingen'],
@@ -26,7 +29,7 @@ function Overview({ count }) {
       <PageHeading title="Welkom in ArtLab." subtitle="Jouw creatieve werkruimte bij Fontys Kunst & Design." />
       <div className="overview-grid">
         <a className="panel overview-card" href="#/portfolio"><span aria-hidden="true">▦</span><h2>Mijn portfolio</h2><p className="subtitle">{count} kunstwerken in jouw werkruimte</p></a>
-        <a className="panel overview-card" href="#/atelier"><span aria-hidden="true">✦</span><h2>AI Atelier</h2><p className="subtitle">Bespreek je werk en probeer een nieuwe richting.</p></a>
+        <a className="panel overview-card" href="#/atelier"><span aria-hidden="true">✦</span><h2>AI Atelier</h2><p className="subtitle">Maak nieuw werk met een LoRA die je hebt getraind.</p></a>
         <a className="panel overview-card" href="#/inspiratie"><span aria-hidden="true">◇</span><h2>Inspiratie</h2><p className="subtitle">Ontdek ideeën voor je volgende experiment.</p></a>
       </div>
     </section>
@@ -39,7 +42,7 @@ function Settings() {
       <PageHeading title="Instellingen" subtitle="De werkruimte van Student Fontys." />
       <article className="panel overview-card">
         <h2>Demomodus</h2>
-        <p className="subtitle">Je kunstwerken staan in je portfolio. Bewaarde inspiratie blijft in dit browserprofiel. Het AI Atelier geeft voorbeeldreacties en maakt een beeld met kleuren uit je gekozen werk.</p>
+        <p className="subtitle">Je kunstwerken, LoRA’s en gemaakte beelden worden bewaard. Bewaarde inspiratie blijft in dit browserprofiel. De sparringpartner in het AI Atelier geeft nog voorbeeldreacties.</p>
       </article>
     </section>
   )
@@ -56,6 +59,30 @@ export default function App() {
   const works = customWorks
   const work = works.find((item) => item.id === id)
   const active = page === 'werk' ? 'portfolio' : page
+  const [trainings, setTrainings] = useState([])
+  const [finished, setFinished] = useState(() => new Set())
+  const seenActive = useRef(new Set())
+  const anyActive = trainings.some(isActive)
+
+  const refreshTrainings = useCallback(() => listTrainings().then((list) => {
+    // Alleen trainingen die je in deze sessie hebt zien lopen, melden we als klaar of mislukt.
+    const done = list.filter((training) => !isActive(training) && seenActive.current.has(training.id))
+    list.filter(isActive).forEach((training) => seenActive.current.add(training.id))
+    done.forEach((training) => seenActive.current.delete(training.id))
+    if (done.length) setFinished((current) => new Set([...current, ...done.map((training) => training.id)]))
+    setTrainings(list)
+  }).catch(() => {}), [])
+
+  useEffect(() => { refreshTrainings() }, [refreshTrainings])
+  useEffect(() => {
+    if (!anyActive) return
+    const timer = setInterval(refreshTrainings, 5000)
+    return () => clearInterval(timer)
+  }, [anyActive, refreshTrainings])
+
+  function dismiss(id) {
+    setFinished((current) => new Set([...current].filter((item) => item !== id)))
+  }
 
   useEffect(() => {
     const update = () => setRoute(getRoute())
@@ -95,6 +122,10 @@ export default function App() {
     window.location.hash = '/werk/' + work.id
   }
 
+  function onSaveWork(work) {
+    setCustomWorks((current) => [work, ...current.filter((item) => item.id !== work.id)])
+  }
+
   function onDelete(id) {
     setCustomWorks((current) => current.filter((item) => item.id !== id))
     window.location.hash = '/portfolio'
@@ -106,10 +137,12 @@ export default function App() {
     case 'portfolio': content = <Portfolio works={works} onAdd={onAdd} />; break
     case 'werk': content = <WorkDetail work={work} loading={loading} onDelete={onDelete} />; break
     case 'inspiratie': content = <Inspiration />; break
+    case 'loras': content = <Loras works={works} loading={loading} trainings={trainings} onTrainingsChange={refreshTrainings} />; break
     case 'atelier':
-      content = loading && id && id !== 'uitdaging' && !work
+      content = loading && id && id !== 'uitdaging' && id !== 'lora' && !work
         ? <h1>Referentiewerk laden…</h1>
-        : <Atelier key={route} works={works} selected={work} challenge={id === 'uitdaging'} />
+        : <Atelier key={route} works={works} selected={work} challenge={id === 'uitdaging'}
+            loraId={id === 'lora' ? Number(route.split('/')[3]) : undefined} trainings={trainings} onSaveWork={onSaveWork} />
       break
     case 'instellingen': content = <Settings />; break
     default: content = <PageHeading title="Pagina niet gevonden" subtitle="Ga verder in je werkruimte."><a className="pill primary" href="#/portfolio">Terug naar portfolio</a></PageHeading>
@@ -133,6 +166,7 @@ export default function App() {
             <div><strong>Student Fontys</strong><small>Kunst &amp; Design</small></div>
           </div>
         </div>
+        <TrainingStatus trainings={trainings} finished={finished} onDismiss={dismiss} />
       </header>
       <main id="main" className={page === 'portfolio' ? 'main-portfolio' : 'main-content'} tabIndex="-1" ref={main}>
         {page !== 'portfolio' && <p className="eyebrow breadcrumb">ArtLab&nbsp; / &nbsp;{pageNames[page] ?? 'Werkruimte'}</p>}

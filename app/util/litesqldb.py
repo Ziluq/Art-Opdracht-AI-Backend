@@ -1,4 +1,5 @@
-"""Lichte SQLite-opslag (stdlib sqlite3) voor portfolio-werken, LoRA's, services per host en trainingsjobs.
+"""Lichte SQLite-opslag (stdlib sqlite3) voor portfolio-werken, LoRA's, services per host, trainingsjobs
+en gegenereerde beelden.
 
 Los van de permanente db.py uit een andere branch; later samenvoegen. Elke functie opent een eigen
 verbinding, dus veilig vanuit FastAPI's threadpool.
@@ -33,14 +34,22 @@ CREATE TABLE IF NOT EXISTS node_services (
 );
 CREATE TABLE IF NOT EXISTS training_jobs (
     -- host als adres, niet als node-index: die verschuift als INFERENCE_HOSTS verandert
-    host TEXT NOT NULL, job_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL,
-    dataset TEXT NOT NULL, status TEXT NOT NULL, lora_sha256 TEXT, started_at TEXT NOT NULL,
-    PRIMARY KEY (host, job_id)
+    id INTEGER PRIMARY KEY, host TEXT NOT NULL, job_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL,
+    dataset TEXT NOT NULL, work_ids TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0,
+    error TEXT, lora_sha256 TEXT, lora_id INTEGER, started_at TEXT NOT NULL,
+    UNIQUE (host, job_id)
+);
+CREATE TABLE IF NOT EXISTS generations (
+    -- lora_name en lora_sha256 los opgeslagen: de metadata klopt nog na hernoemen of verwijderen van de LoRA
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
+    base_model TEXT NOT NULL, lora_id INTEGER, lora_name TEXT NOT NULL, lora_sha256 TEXT NOT NULL,
+    image TEXT NOT NULL, date TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS works_user ON works (user_id, date);
 CREATE INDEX IF NOT EXISTS loras_user ON loras (user_id);
 CREATE INDEX IF NOT EXISTS loras_sha ON loras (sha256);
 CREATE INDEX IF NOT EXISTS training_jobs_user ON training_jobs (user_id);
+CREATE INDEX IF NOT EXISTS generations_user ON generations (user_id, date);
 """
 
 
@@ -119,6 +128,11 @@ def get_lora(user_id, lora_id):
     return rows[0] if rows else None
 
 
+def rename_lora(user_id, lora_id, name):
+    """True als de LoRA van deze gebruiker is en hernoemd is."""
+    return _run("UPDATE loras SET name = ? WHERE id = ? AND user_id = ?", name, lora_id, user_id).rowcount == 1
+
+
 def delete_lora(user_id, lora_id):
     """Verwijdert de rij als hij van deze gebruiker is. True als geen enkele rij (van wie dan ook) het
     bestand nog gebruikt: verwijder dan het bestand en roep imagegen.delete_lora(sha) aan."""
@@ -153,26 +167,83 @@ def services():
 
 # --- trainingsjobs
 
+ACTIVE = ("queued", "running", "stopping")  # ai-toolkit-statussen van een job die nog niet klaar is
 
-def add_job(host, job_id, user_id, name, dataset, status="queued"):
+
+def add_job(host, job_id, user_id, name, dataset, work_ids, status="queued"):
+    return _run(
+        "INSERT INTO training_jobs (host, job_id, user_id, name, dataset, work_ids, status, started_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        host, job_id, user_id, name, dataset, json.dumps(work_ids), status, _now(),
+    ).lastrowid
+
+
+def update_job(id, status, progress=None, error=None, lora_sha256=None, lora_id=None):
     _run(
-        "INSERT INTO training_jobs (host, job_id, user_id, name, dataset, status, started_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        host, job_id, user_id, name, dataset, status, _now(),
-    )
-
-
-def update_job(host, job_id, status, lora_sha256=None):
-    _run(
-        "UPDATE training_jobs SET status = ?, lora_sha256 = COALESCE(?, lora_sha256) WHERE host = ? AND job_id = ?",
-        status, lora_sha256, host, job_id,
+        "UPDATE training_jobs SET status = ?, progress = COALESCE(?, progress), error = COALESCE(?, error),"
+        " lora_sha256 = COALESCE(?, lora_sha256), lora_id = COALESCE(?, lora_id) WHERE id = ?",
+        status, progress, error, lora_sha256, lora_id, id,
     )
 
 
 def jobs(user_id=None, status=None):
-    """Trainingsjobs, eventueel van één gebruiker en/of met één status."""
-    return _all(
-        "SELECT * FROM training_jobs WHERE (? IS NULL OR user_id = ?) AND (? IS NULL OR status = ?)"
-        " ORDER BY started_at",
-        user_id, user_id, status, status,
+    """Trainingsjobs, eventueel van één gebruiker en/of met één status, oudste eerst.
+
+    queue_position: hoeveel actieve jobs (van iedereen) op dezelfde host eerder gestart zijn. 0 = traint nu,
+    None = niet actief. ai-toolkit traint één job tegelijk per GPU, in volgorde van starten.
+    """
+    rows = _all(
+        "SELECT j.*, CASE WHEN j.status IN (?, ?, ?) THEN (SELECT COUNT(*) FROM training_jobs o"
+        "   WHERE o.host = j.host AND o.status IN (?, ?, ?) AND o.id < j.id) END AS queue_position"
+        " FROM training_jobs j WHERE (? IS NULL OR j.user_id = ?) AND (? IS NULL OR j.status = ?) ORDER BY j.id",
+        *ACTIVE, *ACTIVE, user_id, user_id, status, status,
     )
+    for r in rows:
+        r["work_ids"] = json.loads(r["work_ids"])
+    return rows
+
+
+def active_jobs():
+    return [j for j in jobs() if j["status"] in ACTIVE]
+
+
+def delete_job(user_id, id):
+    """Haalt een klare of mislukte job uit de lijst. None als hij niet bestaat, False als hij nog loopt."""
+    with _db() as conn, conn:
+        row = conn.execute("SELECT status FROM training_jobs WHERE id = ? AND user_id = ?", (id, user_id)).fetchone()
+        if row is None:
+            return None
+        if row["status"] in ACTIVE:
+            return False
+        conn.execute("DELETE FROM training_jobs WHERE id = ?", (id,))
+        return True
+
+
+# --- gegenereerde beelden
+
+
+def add_generation(user_id, g):
+    _run(
+        "INSERT INTO generations (id, user_id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, image, date)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        g["id"], user_id, g["prompt"], g["seed"], g["base_model"], g["lora_id"], g["lora_name"], g["lora_sha256"],
+        g["image"], g["date"],
+    )
+
+
+def list_generations(user_id):
+    return _all(
+        "SELECT id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, image, date FROM generations"
+        " WHERE user_id = ? ORDER BY date DESC",
+        user_id,
+    )
+
+
+def delete_generation(user_id, id):
+    """Verwijdert het beeld. Geeft de image-URL terug, of None als het niet (meer) bestaat."""
+    with _db() as conn, conn:
+        row = conn.execute("SELECT image FROM generations WHERE id = ? AND user_id = ?", (id, user_id)).fetchone()
+        if row is None:
+            return None
+        conn.execute("DELETE FROM generations WHERE id = ?", (id,))
+        return row["image"]

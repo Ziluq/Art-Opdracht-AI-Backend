@@ -11,11 +11,33 @@ FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-trai
 | `POST /api/portfolio` | Werk uploaden (multipart: `title`, `image`, optioneel `medium`, `description`, `tags` herhaald) |
 | `GET /api/portfolio/images/<bestand>` | De afbeelding van een werk |
 | `DELETE /api/portfolio/<id>` | Werk en afbeelding verwijderen (`204`, of `404` als het werk niet bestaat) |
+| `GET /api/trainings` | Trainingen met `status`, `progress` (0-1), `error` en `queue_position` (0 = traint nu) |
+| `POST /api/trainings` | LoRA trainen: `{"name", "work_ids"}`, 3 tot 30 werken (JPG, PNG of WebP) |
+| `DELETE /api/trainings/<id>` | Klare of mislukte training uit de lijst halen (`409` als hij nog loopt) |
+| `GET /api/loras` | Getrainde LoRA's |
+| `PATCH /api/loras/<id>` | LoRA hernoemen: `{"name"}` |
+| `DELETE /api/loras/<id>` | LoRA verwijderen (ook van de GPU-nodes) |
+| `GET /api/generations` | Gemaakte beelden met `prompt`, `seed`, `base_model`, `lora_name` en `lora_sha256` |
+| `POST /api/generations` | Beeld maken: `{"lora_id", "prompt", "seed"?}`. Wacht tot het beeld klaar is |
+| `DELETE /api/generations/<id>` | Gemaakt beeld verwijderen |
 
 De gegevens van een werk staan in SQLite (tabel `works`), de afbeelding in
 `PORTFOLIO_DIR/<user_id>/images/<id>.<ext>`. Elke route ziet alleen de werken van de
 huidige gebruiker uit `app/util/users.py` (`current_user`). Er is nog geen login, dus
 die geeft nu altijd de placeholder `testuser`; met login verandert alleen die functie.
+### LoRA's trainen en beelden maken
+
+`POST /api/trainings` zet de gekozen werken met een caption (triggerwoord, titel, beschrijving en tags) in een
+dataset op een ai-toolkit-node en start de training. `app/util/trainer.py` draait als achtergrondtaak in de
+backend: elke 15 s werkt hij de stand van lopende trainingen bij in SQLite, en als een training klaar is haalt hij
+de LoRA op naar `LORA_DIR` en maakt hij de rij in `loras`. Omdat de stand in de database staat, gaat dat na
+een herstart gewoon verder. Basismodel en trainingsinstellingen staan bovenin `trainer.py`
+(nu `Qwen/Qwen-Image-2.1`, 1000 stappen, quantized voor 24 GB).
+
+Gemaakte beelden komen als `<uuid>.png` in dezelfde map als de portfolio-afbeeldingen. Per beeld bewaart
+de tabel `generations` de prompt, de seed, het basismodel en de LoRA-versie (sha256). Tijdens een training
+kan die node geen beelden maken: `POST /api/generations` geeft dan `503`.
+
 ## Setup
 
 Requires Python 3.10 or newer.
