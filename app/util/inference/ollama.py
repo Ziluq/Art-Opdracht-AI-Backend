@@ -1,6 +1,8 @@
-"""Client voor Ollama (chat-assistent en sparringpartner), poort 11434 op elke node.
+"""Client voor Ollama (chat-assistent en sparringpartner).
 
-Ollama heeft geen auth en geen TLS: poort 11434 mag alleen open zijn voor de backend (firewall/VPN).
+Een node is een index, net als in imagegen. OLLAMA_URLS volgt de volgorde van INFERENCE_URLS; laat een
+plek leeg voor een node zonder Ollama (AMD op Windows). Ollama heeft geen wachtwoord: alleen de backend
+mag erbij kunnen (lokaal netwerk of proxy).
 """
 
 import asyncio
@@ -8,47 +10,51 @@ import os
 
 import httpx
 
-HOSTS = [h.strip() for h in os.environ.get("INFERENCE_HOSTS", "").split(",") if h.strip()]
-PORT = 11434
+from app.util.inference.imagegen import node_urls
+
+URLS = node_urls("OLLAMA_URLS", "INFERENCE_URLS", port=11434)  # leeg = zelfde IP's als de inference-server
+NODES = [n for n, u in enumerate(URLS) if u]
 
 client = httpx.AsyncClient(timeout=300)  # eerste vraag laadt het model, dat duurt even
 
 
-def _url(host, path):
-    return f"http://{host}:{PORT}{path}"
+def _url(node, path):
+    return URLS[node] + path
 
 
 def _tag(model):
     return model if ":" in model else f"{model}:latest"
 
 
-async def _get(host, path):
-    r = await client.get(_url(host, path))
+async def _get(node, path):
+    r = await client.get(_url(node, path))
     r.raise_for_status()
     return r.json()
 
 
-async def chat(host, model, messages, **extra):
+async def chat(node, model, messages, **extra):
     """messages: [{"role": "user", "content": "..."}]. extra gaat mee, bv. options={...} of format="json"."""
     r = await client.post(
-        _url(host, "/api/chat"), json={"model": model, "messages": messages, "stream": False, **extra}
+        _url(node, "/api/chat"), json={"model": model, "messages": messages, "stream": False, **extra}
     )
     r.raise_for_status()
     return r.json()["message"]["content"]
 
 
-async def models(host):
-    return [m["name"] for m in (await _get(host, "/api/tags"))["models"]]
+async def models(node):
+    return [m["name"] for m in (await _get(node, "/api/tags"))["models"]]
 
 
-async def loaded(host):
-    return [m["name"] for m in (await _get(host, "/api/ps"))["models"]]
+async def loaded(node):
+    return [m["name"] for m in (await _get(node, "/api/ps"))["models"]]
 
 
-async def unload(host):
+async def unload(node):
     """Haalt alle Ollama-modellen van de GPU, bv. voor een training."""
-    for m in await loaded(host):
-        r = await client.post(_url(host, "/api/generate"), json={"model": m, "keep_alive": 0})
+    if node not in NODES:
+        return
+    for m in await loaded(node):
+        r = await client.post(_url(node, "/api/generate"), json={"model": m, "keep_alive": 0})
         r.raise_for_status()
 
 
@@ -58,15 +64,15 @@ async def pick_node(model):
 
     model = _tag(model)
 
-    async def score(h):
-        if await toolkit.busy(h):
+    async def score(n):
+        if await toolkit.busy(n):
             raise RuntimeError("traint")
-        if model in map(_tag, await loaded(h)):
+        if model in map(_tag, await loaded(n)):
             return 0
-        return 1 if model in map(_tag, await models(h)) else 2
+        return 1 if model in map(_tag, await models(n)) else 2
 
-    scores = await asyncio.gather(*(score(h) for h in HOSTS), return_exceptions=True)
-    alive = [(sc, h) for sc, h in zip(scores, HOSTS) if not isinstance(sc, BaseException)]
+    scores = await asyncio.gather(*(score(n) for n in NODES), return_exceptions=True)
+    alive = [(sc, n) for sc, n in zip(scores, NODES) if not isinstance(sc, BaseException)]
     if not alive:
         raise RuntimeError("geen Ollama-node beschikbaar")
     return min(alive)[1]

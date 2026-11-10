@@ -30,9 +30,10 @@ Vul daarna `.env` in:
 
 | Variabele | Betekenis |
 |-----------|-----------|
-| `INFERENCE_HOSTS` | Komma-gescheiden IP's van alle GPU-nodes |
+| `INFERENCE_URLS` | Komma-gescheiden, per node een IP (http op poort 8000), `IP:poort` of volledige URL |
+| `OLLAMA_URLS` | Leeg = zelfde IP's op poort 11434. Anders zelfde volgorde; lege plek = geen Ollama |
+| `TOOLKIT_URLS` | Leeg = zelfde IP's op poort 8675. Anders zelfde volgorde; lege plek = geen ai-toolkit |
 | `INFERENCE_API_KEY` | `API_KEY` van de inference-server |
-| `INFERENCE_CERT` | Alle node-certs in één bestand: `cat node1.pem node2.pem > certs/nodes.pem` |
 | `TOOLKIT_AUTH` | `AI_TOOLKIT_AUTH` van ai-toolkit |
 | `LORA_DIR` | Map waar LoRA's als `<sha256>.safetensors` staan (standaard `data/loras`) |
 | `PORTFOLIO_DIR` | Map voor portfolio-uploads (standaard `data/portfolio`) |
@@ -57,32 +58,37 @@ docker compose up --build
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8000/docs
 
-`certs/` en `data/` worden als volume gemount, niet in de image gebakken.
+`data/` wordt als volume gemount, niet in de image gebakken.
 
 ## GPU-nodes
 
-Elke node in `INFERENCE_HOSTS` draait drie services. Elke client heeft een
-`pick_node()` die een geschikte node kiest; nodes die trainen worden overgeslagen.
+Een node is een index: plek 0 in `INFERENCE_URLS`, `OLLAMA_URLS` en `TOOLKIT_URLS`
+is node 0. Elke client heeft een `pick_node()` die een geschikte node kiest; nodes die
+trainen worden overgeslagen, en nodes zonder die dienst ook.
 
-| Module | Service | Poort | Waarvoor |
-|--------|---------|-------|----------|
-| `imagegen.py` | eigen inference-server (https, API key) | 8000 | Beelden genereren met LoRA's |
-| `ollama.py` | Ollama (http, geen auth) | 11434 | Chat-assistent en sparringpartner |
-| `toolkit.py` | ai-toolkit (http) | 8675 | LoRA's trainen |
+| Module | Service | Waarvoor |
+|--------|---------|----------|
+| `imagegen.py` | eigen inference-server (API key) | Beelden genereren met LoRA's |
+| `ollama.py` | Ollama (geen auth) | Chat-assistent en sparringpartner |
+| `toolkit.py` | ai-toolkit | LoRA's trainen (alleen NVIDIA-nodes) |
 
-Ollama en ai-toolkit hebben geen TLS en (deels) geen auth: poort 11434 en 8675
-mogen alleen open zijn voor de backend (firewall/VPN).
+Op het lokale netwerk praat de backend gewoon HTTP met de IP's. Zet dan op elke
+node `STACK_BIND=0.0.0.0` in de `.env` van de inference-stack, anders luisteren de
+poorten alleen op `127.0.0.1`. Let op: de API-sleutel en de LoRA's gaan dan leesbaar
+over het netwerk, en Ollama en ai-toolkit hebben (deels) geen auth. Zet de poorten
+dus alleen open voor de backend. Buiten het lokale netwerk: een https-URL van een
+proxy per node.
 
 Voorbeeld:
 
 ```python
 from app.util.inference import imagegen, ollama
 
-host = await imagegen.pick_node(model)
-pngs = await imagegen.generate(host, model, "a cat", loras=[(sha, 1.0)])
+node = await imagegen.pick_node(model, loras=[sha])
+pngs = await imagegen.generate(node, model, "a cat", loras=[(sha, 1.0)])
 
-host = await ollama.pick_node("llama3")
-answer = await ollama.chat(host, "llama3", [{"role": "user", "content": "Hoi"}])
+node = await ollama.pick_node("llama3")
+answer = await ollama.chat(node, "llama3", [{"role": "user", "content": "Hoi"}])
 ```
 
 LoRA trainen: `create_dataset` -> `train` -> `job` (pollen tot status

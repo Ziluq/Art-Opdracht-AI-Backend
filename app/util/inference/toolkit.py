@@ -1,8 +1,9 @@
 """Client voor ai-toolkit (LoRA trainen), de UI/API op poort 8675 op elke node.
 
 Gebaseerd op ui/src/app/api/ van ostris/ai-toolkit (main, commit beb9482).
-Let op: ai-toolkit draait over http en serveert /api/files/* zonder auth. Poort 8675 mag alleen
-open zijn voor de backend (firewall/VPN).
+Een node is een index, net als in imagegen. TOOLKIT_URLS volgt de volgorde van INFERENCE_URLS; laat een
+plek leeg voor een node zonder ai-toolkit (alleen de NVIDIA-stack heeft hem). ai-toolkit serveert
+/api/files/* zonder auth: alleen de backend mag erbij kunnen (lokaal netwerk of proxy).
 
 Flow: create_dataset -> train -> job (pollen tot status completed/error) -> download_lora.
 """
@@ -18,8 +19,8 @@ import httpx
 
 from app.util.inference import imagegen, ollama
 
-HOSTS = [h.strip() for h in os.environ.get("INFERENCE_HOSTS", "").split(",") if h.strip()]
-PORT = 8675
+URLS = imagegen.node_urls("TOOLKIT_URLS", "INFERENCE_URLS", port=8675)  # leeg = zelfde IP's als de inference-server
+NODES = [n for n, u in enumerate(URLS) if u]
 ROOT = "/app/ai-toolkit"  # in de container
 GPU = "0"  # één GPU per node
 
@@ -27,27 +28,27 @@ client = httpx.AsyncClient(
     headers={"Authorization": f"Bearer {os.environ.get('TOOLKIT_AUTH', '')}"}, timeout=120
 )
 
-def _url(host, path):
-    return f"http://{host}:{PORT}{path}"
+def _url(node, path):
+    return URLS[node] + path
 
 
-async def _get(host, path, **kw):
-    r = await client.get(_url(host, path), **kw)
+async def _get(node, path, **kw):
+    r = await client.get(_url(node, path), **kw)
     r.raise_for_status()
     return r.json()
 
 
-async def _post(host, path, **kw):
-    r = await client.post(_url(host, path), **kw)
+async def _post(node, path, **kw):
+    r = await client.post(_url(node, path), **kw)
     r.raise_for_status()
     return r.json()
 
 
-async def create_dataset(host, name, files):
+async def create_dataset(node, name, files):
     """Maakt een dataset en uploadt beelden plus hun .txt-captions (zelfde naam). Geeft de opgeschoonde naam."""
-    name = (await _post(host, "/api/datasets/create", json={"name": name}))["name"]
+    name = (await _post(node, "/api/datasets/create", json={"name": name}))["name"]
     parts = [("files", (Path(p).name, Path(p).read_bytes())) for p in files]
-    await _post(host, "/api/datasets/upload", data={"datasetName": name}, files=parts)
+    await _post(node, "/api/datasets/upload", data={"datasetName": name}, files=parts)
     return name
 
 
@@ -111,7 +112,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
     }
 
 
-async def train(host, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000):
+async def train(node, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000):
     """Start een LoRA-training en geeft het job-id. `name` moet uniek zijn op de node (anders 409).
 
     Het basismodel kiest de applicatie:
@@ -122,41 +123,41 @@ async def train(host, name, dataset, trigger_word, model, scheduler, resolution,
       guidance_scale: voor de tussentijdse samples
     """
     config = _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps)
-    job = await _post(host, "/api/jobs", json={"name": name, "gpu_ids": GPU, "job_config": config})
+    job = await _post(node, "/api/jobs", json={"name": name, "gpu_ids": GPU, "job_config": config})
     # Eerst in de wachtrij zetten: dan telt de node als busy() en sturen pick_node's er niets meer heen.
-    await _get(host, f"/api/jobs/{job['id']}/start")
-    await imagegen.unload(host)  # wacht ook op beeldtaken die al in de wachtrij stonden
-    await ollama.unload(host)
-    await _get(host, f"/api/queue/{GPU}/start")  # zonder dit traint er niets
+    await _get(node, f"/api/jobs/{job['id']}/start")
+    await imagegen.unload(node)  # wacht ook op beeldtaken die al in de wachtrij stonden
+    await ollama.unload(node)
+    await _get(node, f"/api/queue/{GPU}/start")  # zonder dit traint er niets
     return job["id"]
 
 
-async def job(host, job_id):
+async def job(node, job_id):
     """Stand van een job. status: queued, running, stopping, completed, error of stopped. progress: 0 tot 1."""
-    j = await _get(host, "/api/jobs", params={"id": job_id})
+    j = await _get(node, "/api/jobs", params={"id": job_id})
     if j is None:
-        raise LookupError(f"job {job_id} bestaat niet op {host}")
+        raise LookupError(f"job {job_id} bestaat niet op {URLS[node]}")
     j["job_config"] = json.loads(j["job_config"])
     steps = j["job_config"]["config"]["process"][0]["train"]["steps"]
     j["progress"] = (j["step"] or 0) / steps
     return j
 
 
-async def download_lora(host, job_id):
+async def download_lora(node, job_id):
     """Haalt de eind-LoRA op naar LORA_DIR/<sha256>.safetensors.
 
     Geeft sha256, base_model en trigger_word terug, rechtstreeks uit de trainingsconfig (niet overtypen).
     """
-    j = await job(host, job_id)
-    files = (await _get(host, f"/api/jobs/{job_id}/files"))["files"]
+    j = await job(node, job_id)
+    files = (await _get(node, f"/api/jobs/{job_id}/files"))["files"]
     path = next((f["path"] for f in files if f["path"].endswith(f"/{j['name']}.safetensors")), None)
     if path is None:
-        raise FileNotFoundError(f"geen eindversie van {j['name']} op {host} (status {j['status']})")
+        raise FileNotFoundError(f"geen eindversie van {j['name']} op {URLS[node]} (status {j['status']})")
 
     imagegen.LORA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = imagegen.LORA_DIR / f".{job_id}.part"
     sha = hashlib.sha256()
-    async with client.stream("GET", _url(host, "/api/files/" + quote(path, safe=""))) as r:
+    async with client.stream("GET", _url(node, "/api/files/" + quote(path, safe=""))) as r:
         r.raise_for_status()
         with open(tmp, "wb") as f:
             async for chunk in r.aiter_bytes():
@@ -173,30 +174,32 @@ async def download_lora(host, job_id):
     }
 
 
-async def delete_job(host, job_id):
+async def delete_job(node, job_id):
     """Verwijdert de job en de hele outputmap op de node."""
-    await _get(host, f"/api/jobs/{job_id}/delete")
+    await _get(node, f"/api/jobs/{job_id}/delete")
 
 
-async def delete_dataset(host, name):
-    await _post(host, "/api/datasets/delete", json={"name": name})
+async def delete_dataset(node, name):
+    await _post(node, "/api/datasets/delete", json={"name": name})
 
 
-async def busy(host):
+async def busy(node):
     """True als er een training loopt of klaarstaat. Dan geen beeld- of chattaken naar deze node."""
-    return bool((await _get(host, "/api/jobs", params={"only_active": "true"}))["jobs"])
+    if node not in NODES:
+        return False
+    return bool((await _get(node, "/api/jobs", params={"only_active": "true"}))["jobs"])
 
 
 async def pick_node():
     """Node met de minste actieve trainingen, daarna de kortste beeldwachtrij."""
 
-    async def score(h):
-        active = len((await _get(h, "/api/jobs", params={"only_active": "true"}))["jobs"])
-        s = await imagegen.status(h)
+    async def score(n):
+        active = len((await _get(n, "/api/jobs", params={"only_active": "true"}))["jobs"])
+        s = await imagegen.status(n)
         return (active, len(s["queue"]) + (s["state"] != "idle"))
 
-    scores = await asyncio.gather(*(score(h) for h in HOSTS), return_exceptions=True)
-    alive = [(sc, h) for sc, h in zip(scores, HOSTS) if not isinstance(sc, BaseException)]
+    scores = await asyncio.gather(*(score(n) for n in NODES), return_exceptions=True)
+    alive = [(sc, n) for sc, n in zip(scores, NODES) if not isinstance(sc, BaseException)]
     if not alive:
         raise RuntimeError("geen ai-toolkit-node beschikbaar")
     return min(alive)[1]
