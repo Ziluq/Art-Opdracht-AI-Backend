@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { PageHeading, TrainingProgress, isActive } from '../components.jsx'
+import { PageHeading, TaskProgress } from '../components.jsx'
 import {
-  deleteLora, deleteTraining, listLoras, maxWorks, minWorks, renameLora, startTraining, trainableImage,
+  cancelTask, deleteLora, listLoras, maxWorks, minWorks, renameLora, startTraining, trainableImage,
 } from '../services/ai.js'
 
 const dateFormat = new Intl.DateTimeFormat('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -77,7 +77,7 @@ function NewLora({ works, loading, defaultName, onStarted }) {
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-        <p className="subtitle">Een training duurt ongeveer 30 tot 60 minuten. Zolang hij loopt, kun je geen beelden maken.</p>
+        <p className="subtitle">Een training duurt ongeveer 20 tot 30 minuten. Beelden die je in die tijd aanvraagt, komen daarna.</p>
         <button className="pill primary" disabled={starting || !enough || !finalName}>
           {starting ? 'Training starten…' : '✦ Start training'}
         </button>
@@ -143,11 +143,11 @@ function LoraRow({ lora, onChange }) {
   )
 }
 
-function TrainingRow({ training, onChange }) {
+function TrainingRow({ task, onChange }) {
   const [error, setError] = useState('')
   async function remove() {
     try {
-      await deleteTraining(training.id)
+      await cancelTask(task.id)
       onChange()
     } catch (problem) {
       setError(problem.message)
@@ -156,20 +156,22 @@ function TrainingRow({ training, onChange }) {
   return (
     <li className="style-row">
       <div className="style-info">
-        <h3>{training.name}</h3>
-        <p className="subtitle"><TrainingProgress training={training} /> · {training.work_ids.length} werken</p>
-        {training.error && <p className="error">{training.error}</p>}
+        <h3>{task.payload.name}</h3>
+        <p className="subtitle"><TaskProgress task={task} /> · {task.payload.work_ids.length} werken</p>
+        {task.error && <p className="error">{task.error}</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      {!isActive(training) && <button type="button" className="text-link" onClick={remove}>Verwijder uit lijst</button>}
+      {task.status === 'queued' && <button type="button" className="text-link" onClick={remove}>Annuleer</button>}
+      {task.status === 'error' && <button type="button" className="text-link" onClick={remove}>Verwijder uit lijst</button>}
     </li>
   )
 }
 
-export default function Loras({ works, loading, trainings, onTrainingsChange }) {
+export default function Loras({ works, loading, tasks, onTasksChange }) {
   const [loras, setLoras] = useState(null)
   const [loadError, setLoadError] = useState(false)
-  const open = trainings.filter((training) => training.status !== 'completed')
+  const trainings = tasks.filter((task) => task.kind === 'train')
+  const open = trainings.filter((task) => task.status !== 'done')
   const completed = trainings.length - open.length
 
   function refresh() {
@@ -182,12 +184,12 @@ export default function Loras({ works, loading, trainings, onTrainingsChange }) 
     <section>
       <PageHeading title="Mijn LoRA’s" subtitle="Train een LoRA op werk uit je portfolio en maak er nieuw werk mee." />
       <div className="styles-grid">
-        <NewLora works={works} loading={loading} defaultName={'LoRA ' + ((loras?.length ?? 0) + open.length + 1)} onStarted={onTrainingsChange} />
+        <NewLora works={works} loading={loading} defaultName={'LoRA ' + ((loras?.length ?? 0) + open.length + 1)} onStarted={onTasksChange} />
         <div className="grid content-start gap-5">
           {open.length > 0 && (
             <section className="panel style-panel" aria-labelledby="trainings">
               <h2 id="trainings">Trainingen</h2>
-              <ul>{open.map((training) => <TrainingRow key={training.id} training={training} onChange={onTrainingsChange} />)}</ul>
+              <ul>{open.map((task) => <TrainingRow key={task.id} task={task} onChange={onTasksChange} />)}</ul>
             </section>
           )}
           <section className="panel style-panel" aria-labelledby="loras">

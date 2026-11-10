@@ -4,14 +4,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.routes import ai, portfolio
-from app.util import trainer
+from app.util import scheduler
 
 
 @asynccontextmanager
 async def lifespan(app):
-    poller = asyncio.create_task(trainer.run())  # houdt lopende trainingen bij, ook na een herstart
+    worker = asyncio.create_task(scheduler.run())  # de wachtrij voor de GPU-nodes, pakt na een herstart alles weer op
     yield
-    poller.cancel()
+    worker.cancel()
 
 
 app = FastAPI(title="Art Opdracht AI Backend", lifespan=lifespan)

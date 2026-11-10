@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { PageHeading, WorkCard, isActive } from '../components.jsx'
-import { discussWork } from '../services/atelier.js'
-import { deleteGeneration, generate, listGenerations, listLoras } from '../services/ai.js'
+import { PageHeading, TaskProgress, WorkCard } from '../components.jsx'
+import { askChat, cancelTask, deleteGeneration, generate, listGenerations, listLoras } from '../services/ai.js'
 import { addWork } from '../services/portfolio.js'
 
 function GenerationMeta({ generation }) {
@@ -15,7 +14,10 @@ function GenerationMeta({ generation }) {
   )
 }
 
-function Studio({ loraId, trainings, onSaveWork }) {
+// Nieuwste eerst, zonder dubbele: beelden komen zowel uit de geschiedenis als uit klare taken.
+const merge = (a, b) => [...new Map([...a, ...b].map((g) => [g.id, g])).values()].sort((x, y) => y.date.localeCompare(x.date))
+
+function Studio({ loraId, tasks, onTasksChange, onSaveWork }) {
   const [loras, setLoras] = useState(null)
   const [chosen, setChosen] = useState(loraId ? String(loraId) : '')
   const [prompt, setPrompt] = useState('')
@@ -26,7 +28,18 @@ function Studio({ loraId, trainings, onSaveWork }) {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState({})
   const lock = useRef(false)
-  const training = trainings.some(isActive)
+  const seen = useRef(new Set())
+  const queue = tasks.filter((task) => task.kind === 'generate' && task.status !== 'done')
+
+  // Een klare taak: het beeld komt in de geschiedenis en wordt het huidige beeld.
+  useEffect(() => {
+    const fresh = tasks
+      .filter((task) => task.kind === 'generate' && task.status === 'done' && !seen.current.has(task.id))
+      .map((task) => { seen.current.add(task.id); return task.result.generation })
+    if (!fresh.length) return
+    setHistory((list) => merge(list, fresh))
+    setCurrent(fresh.at(-1))
+  }, [tasks])
 
   useEffect(() => {
     listLoras().then((list) => {
@@ -34,7 +47,7 @@ function Studio({ loraId, trainings, onSaveWork }) {
       setChosen((value) => list.some((lora) => String(lora.id) === value) ? value : String(list.at(-1)?.id ?? ''))
     }).catch(() => setError('Je LoRA’s konden niet worden geladen. Ververs de pagina om het opnieuw te proberen.'))
     listGenerations().then((list) => {
-      setHistory(list)
+      setHistory((current) => merge(current, list))
       setCurrent((value) => value ?? list[0] ?? null)
     }).catch(() => {})
   }, [])
@@ -47,9 +60,8 @@ function Studio({ loraId, trainings, onSaveWork }) {
     setBusy(true)
     setError('')
     try {
-      const result = await generate({ loraId: Number(chosen), prompt: text, seed: seed === '' ? null : Number(seed) })
-      setHistory((list) => [result, ...list])
-      setCurrent(result)
+      await generate({ loraId: Number(chosen), prompt: text, seed: seed === '' ? null : Number(seed) })
+      onTasksChange()
     } catch (problem) {
       setError(problem.message)
     } finally {
@@ -78,6 +90,16 @@ function Studio({ loraId, trainings, onSaveWork }) {
       setSaved((value) => ({ ...value, [generation.id]: work.id }))
     } catch (problem) {
       setSaved((value) => ({ ...value, [generation.id]: undefined }))
+      setError(problem.message)
+    }
+  }
+
+  async function dequeue(task) {
+    setError('')
+    try {
+      await cancelTask(task.id)
+      onTasksChange()
+    } catch (problem) {
       setError(problem.message)
     }
   }
@@ -124,13 +146,29 @@ function Studio({ loraId, trainings, onSaveWork }) {
           <small>Optioneel. Met dezelfde seed en prompt krijg je hetzelfde beeld.</small>
         </label>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="subtitle">
-            {busy ? 'De eerste keer kan dit enkele minuten duren.' : training ? 'Er loopt een training. Daarna kun je weer beelden maken.' : ''}
-          </span>
-          <button className="pill primary" disabled={busy || !chosen || !prompt.trim()}>{busy ? 'Bezig…' : '✦ Genereer'}</button>
+          <span className="subtitle">Beelden worden een voor een gemaakt. Je kunt er meerdere in de wachtrij zetten.</span>
+          <button className="pill primary" disabled={busy || !chosen || !prompt.trim()}>{busy ? 'In de wachtrij zetten…' : '✦ Genereer'}</button>
         </div>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
+      {queue.length > 0 && (
+        <ul className="queue-list" aria-label="Wachtrij">
+          {queue.map((task) => (
+            <li key={task.id}>
+              <div className="min-w-0 flex-1">
+                <p className="queue-prompt">{task.payload.prompt}</p>
+                <TaskProgress task={task} />
+                {task.error && <p className="error">{task.error}</p>}
+              </div>
+              {task.status !== 'running' && (
+                <button type="button" className="text-link" onClick={() => dequeue(task)}>
+                  {task.status === 'error' ? 'Verwijder' : 'Annuleer'}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {current ? (
         <figure className="generation-result" aria-live="polite">
           <img src={current.image} alt={current.prompt} />
@@ -172,26 +210,34 @@ function Studio({ loraId, trainings, onSaveWork }) {
   )
 }
 
-const exampleConversation = [
-  { role: 'assistant', text: 'Hoi! Ik zie dat je veel werkt met organische vormen en zachte kleuren. Wat wil je vandaag onderzoeken?' },
-  { role: 'user', text: 'Hoe kan ik meer contrast toevoegen zonder mijn stijl te verliezen?' },
-  { role: 'assistant', text: 'Probeer één opvallende kleur als accent te gebruiken. Combineer die met de rustige vormen uit je eerdere werken.' },
-]
+const MAX_MESSAGES = 20  // de backend neemt er niet meer mee
 
-export default function Atelier({ works, selected, challenge, loraId, trainings, onSaveWork }) {
+export default function Atelier({ works, selected, challenge, loraId, tasks, onTasksChange, onSaveWork }) {
   const [referenceIds, setReferenceIds] = useState(() => selected ? [selected.id] : [])
   const [messages, setMessages] = useState(() => selected || challenge ? [{
     role: 'assistant',
     text: selected
       ? '“' + selected.title + '” ligt op je inspiratiebord. Welke creatieve keuze wil je samen onderzoeken?'
       : 'Kies twee materialen die je zelden samen gebruikt. Welke combinatie wil je als eerste uitproberen?',
-  }] : exampleConversation)
+  }] : [{ role: 'assistant', text: 'Waar wil je vandaag aan werken? Kies een referentiewerk, dan denk ik mee.' }])
   const [message, setMessage] = useState('')
-  const [chatBusy, setChatBusy] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [chatTaskId, setChatTaskId] = useState(null)
   const [chatError, setChatError] = useState('')
   const log = useRef(null)
   const chatLock = useRef(false)
   const references = referenceIds.map((id) => works.find((work) => work.id === id)).filter(Boolean)
+  const chatTask = tasks.find((task) => task.id === chatTaskId)
+  const chatBusy = sending || chatTaskId !== null
+
+  // Het antwoord komt via de wachtrij: zodra de taak klaar is, in het gesprek zetten en de taak opruimen.
+  useEffect(() => {
+    if (!chatTask || (chatTask.status !== 'done' && chatTask.status !== 'error')) return
+    if (chatTask.status === 'done') setMessages((previous) => [...previous, { role: 'assistant', text: chatTask.result.reply }])
+    else setChatError(chatTask.error)
+    setChatTaskId(null)
+    cancelTask(chatTask.id).catch(() => {})
+  }, [chatTask])
 
   useEffect(() => {
     log.current.scrollTop = log.current.scrollHeight
@@ -200,19 +246,25 @@ export default function Atelier({ works, selected, challenge, loraId, trainings,
   async function send(event) {
     event.preventDefault()
     const question = message.trim()
-    if (!question || chatLock.current) return
+    if (!question || chatBusy || chatLock.current) return
     chatLock.current = true
-    setChatBusy(true)
+    setSending(true)
     setChatError('')
+    const next = [...messages, { role: 'user', text: question }]
     try {
-      const reply = await discussWork({ message: question, references })
-      setMessages((previous) => [...previous, { role: 'user', text: question }, { role: 'assistant', text: reply }])
+      const task = await askChat({
+        messages: next.slice(-MAX_MESSAGES).map((entry) => ({ role: entry.role, content: entry.text.slice(0, 2000) })),
+        workIds: referenceIds,
+      })
+      setMessages(next)
       setMessage('')
-    } catch {
-      setChatError('Het antwoord kon niet worden opgehaald. Probeer het opnieuw.')
+      setChatTaskId(task.id)
+      onTasksChange()
+    } catch (problem) {
+      setChatError(problem.message)
     } finally {
       chatLock.current = false
-      setChatBusy(false)
+      setSending(false)
     }
   }
 
@@ -248,21 +300,21 @@ export default function Atelier({ works, selected, challenge, loraId, trainings,
           {references.length ? <div className="reference-grid">
             {references.map((work) => <WorkCard key={work.id} work={work} reference />)}
           </div> : <p className="empty-state">Kies een werk uit je portfolio om te beginnen.</p>}
-          <Studio loraId={loraId} trainings={trainings} onSaveWork={onSaveWork} />
+          <Studio loraId={loraId} tasks={tasks} onTasksChange={onTasksChange} onSaveWork={onSaveWork} />
         </section>
         <section className="panel chat" aria-labelledby="chat-title">
           <header>
             <h2 id="chat-title">✦ Creatieve sparringpartner</h2>
-            <p className="subtitle">Demomodus · Voorbeeldreacties</p>
+            <p className="subtitle">Lokale AI op de GPU-server</p>
           </header>
           <div className="chat-log" role="log" aria-label="Gesprek" tabIndex="0" ref={log}>
             {messages.map((entry, index) => (
               <div className={'bubble ' + entry.role} key={index}>
-                <span className="sr-only">{entry.role === 'user' ? 'Jij' : 'Demo-assistent'} zegt </span>
+                <span className="sr-only">{entry.role === 'user' ? 'Jij' : 'Sparringpartner'} zegt </span>
                 {entry.text}
               </div>
             ))}
-            {chatBusy && <p className="subtitle">Demo-assistent denkt na…</p>}
+            {chatBusy && <p className="subtitle">{chatTask?.status === 'queued' ? 'In de wachtrij · plek ' + (chatTask.queue_position + 1) : 'Denkt na…'}</p>}
           </div>
           {chatError && <p className="error" role="alert">{chatError}</p>}
           <form className="chat-form" onSubmit={send}>

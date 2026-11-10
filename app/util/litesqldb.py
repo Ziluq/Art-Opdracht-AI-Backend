@@ -1,5 +1,5 @@
-"""Lichte SQLite-opslag (stdlib sqlite3) voor portfolio-werken, LoRA's, services per host, trainingsjobs
-en gegenereerde beelden.
+"""Lichte SQLite-opslag (stdlib sqlite3) voor portfolio-werken, LoRA's, services per host, de takenwachtrij
+voor de GPU-nodes en gegenereerde beelden.
 
 Los van de permanente db.py uit een andere branch; later samenvoegen. Elke functie opent een eigen
 verbinding, dus veilig vanuit FastAPI's threadpool.
@@ -13,7 +13,7 @@ import json
 import os
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_PATH = Path(os.getenv("DB_PATH", "data/app.db"))
@@ -32,12 +32,11 @@ CREATE TABLE IF NOT EXISTS node_services (
     host TEXT PRIMARY KEY, imagegen INTEGER NOT NULL, ollama INTEGER NOT NULL, toolkit INTEGER NOT NULL,
     checked_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS training_jobs (
-    -- host als adres, niet als node-index: die verschuift als INFERENCE_HOSTS verandert
-    id INTEGER PRIMARY KEY, host TEXT NOT NULL, job_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL,
-    dataset TEXT NOT NULL, work_ids TEXT NOT NULL, status TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0,
-    error TEXT, lora_sha256 TEXT, lora_id INTEGER, started_at TEXT NOT NULL,
-    UNIQUE (host, job_id)
+CREATE TABLE IF NOT EXISTS tasks (
+    -- Wachtrij voor de GPU-nodes (app.util.scheduler). host is het adres waarop hij draait, gezet bij de start.
+    id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, host TEXT,
+    payload TEXT NOT NULL, result TEXT, progress REAL NOT NULL DEFAULT 0, info TEXT, error TEXT,
+    created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
 );
 CREATE TABLE IF NOT EXISTS generations (
     -- lora_name en lora_sha256 los opgeslagen: de metadata klopt nog na hernoemen of verwijderen van de LoRA
@@ -48,7 +47,8 @@ CREATE TABLE IF NOT EXISTS generations (
 CREATE INDEX IF NOT EXISTS works_user ON works (user_id, date);
 CREATE INDEX IF NOT EXISTS loras_user ON loras (user_id);
 CREATE INDEX IF NOT EXISTS loras_sha ON loras (sha256);
-CREATE INDEX IF NOT EXISTS training_jobs_user ON training_jobs (user_id);
+CREATE INDEX IF NOT EXISTS tasks_status ON tasks (status, id);
+CREATE INDEX IF NOT EXISTS tasks_user ON tasks (user_id, id);
 CREATE INDEX IF NOT EXISTS generations_user ON generations (user_id, date);
 """
 
@@ -62,7 +62,29 @@ def _db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return closing(conn)
+
+
+def _migrate(conn):
+    """Lopende trainingen uit de oude tabel training_jobs overnemen in tasks, eenmalig per rij.
+
+    ponytail: weghalen zodra er geen database van vóór de wachtrij meer is.
+    """
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'training_jobs'").fetchone():
+        return
+    with conn:
+        for r in conn.execute(
+            "SELECT * FROM training_jobs WHERE status IN ('queued', 'running', 'stopping')"
+        ).fetchall():
+            payload = {"name": r["name"], "work_ids": json.loads(r["work_ids"]), "job_id": r["job_id"],
+                       "dataset": r["dataset"]}
+            conn.execute(
+                "INSERT INTO tasks (user_id, kind, status, host, payload, progress, created_at, started_at)"
+                " VALUES (?, 'train', 'running', ?, ?, ?, ?, ?)",
+                (r["user_id"], r["host"], json.dumps(payload), r["progress"], r["started_at"], r["started_at"]),
+            )
+            conn.execute("UPDATE training_jobs SET status = 'migrated' WHERE id = ?", (r["id"],))
 
 
 def _all(sql, *args):
@@ -165,58 +187,84 @@ def services():
     return rows
 
 
-# --- trainingsjobs
+# --- taken: de wachtrij voor de GPU-nodes (app.util.scheduler voert ze uit)
+#
+# status: queued -> running -> done | error. Volgorde = id (wie eerst komt, eerst maalt), over alle gebruikers.
 
-ACTIVE = ("queued", "running", "stopping")  # ai-toolkit-statussen van een job die nog niet klaar is
+SHOW_DONE_MINUTES = 10  # zo lang ziet de gebruiker een klare taak nog in GET /api/tasks
+KEEP_DONE_DAYS = 1  # daarna weg uit de database (het resultaat zelf staat in generations of loras)
+_POSITION = (
+    "SELECT t.*, CASE WHEN t.status = 'queued' THEN (SELECT COUNT(*) FROM tasks o"
+    " WHERE o.status = 'queued' AND o.id < t.id) END AS queue_position FROM tasks t"
+)
 
 
-def add_job(host, job_id, user_id, name, dataset, work_ids, status="queued"):
+def _task(row):
+    row["payload"] = json.loads(row["payload"])
+    row["result"] = json.loads(row["result"]) if row["result"] else None
+    return row
+
+
+def add_task(user_id, kind, payload):
     return _run(
-        "INSERT INTO training_jobs (host, job_id, user_id, name, dataset, work_ids, status, started_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        host, job_id, user_id, name, dataset, json.dumps(work_ids), status, _now(),
+        "INSERT INTO tasks (user_id, kind, status, payload, created_at) VALUES (?, ?, 'queued', ?, ?)",
+        user_id, kind, json.dumps(payload), _now(),
     ).lastrowid
 
 
-def update_job(id, status, progress=None, error=None, lora_sha256=None, lora_id=None):
-    _run(
-        "UPDATE training_jobs SET status = ?, progress = COALESCE(?, progress), error = COALESCE(?, error),"
-        " lora_sha256 = COALESCE(?, lora_sha256), lora_id = COALESCE(?, lora_id) WHERE id = ?",
-        status, progress, error, lora_sha256, lora_id, id,
-    )
+def claim_task(id, host):
+    """True als de taak nu op deze host draait. False als hij intussen weg is (geannuleerd of al geclaimd)."""
+    return _run(
+        "UPDATE tasks SET status = 'running', host = ?, started_at = ? WHERE id = ? AND status = 'queued'",
+        host, _now(), id,
+    ).rowcount == 1
 
 
-def jobs(user_id=None, status=None):
-    """Trainingsjobs, eventueel van één gebruiker en/of met één status, oudste eerst.
-
-    queue_position: hoeveel actieve jobs (van iedereen) op dezelfde host eerder gestart zijn. 0 = traint nu,
-    None = niet actief. ai-toolkit traint één job tegelijk per GPU, in volgorde van starten.
-    """
-    rows = _all(
-        "SELECT j.*, CASE WHEN j.status IN (?, ?, ?) THEN (SELECT COUNT(*) FROM training_jobs o"
-        "   WHERE o.host = j.host AND o.status IN (?, ?, ?) AND o.id < j.id) END AS queue_position"
-        " FROM training_jobs j WHERE (? IS NULL OR j.user_id = ?) AND (? IS NULL OR j.status = ?) ORDER BY j.id",
-        *ACTIVE, *ACTIVE, user_id, user_id, status, status,
-    )
-    for r in rows:
-        r["work_ids"] = json.loads(r["work_ids"])
-    return rows
+_FIELDS = {"status", "host", "payload", "result", "progress", "info", "error"}
 
 
-def active_jobs():
-    return [j for j in jobs() if j["status"] in ACTIVE]
+def update_task(id, **fields):
+    assert fields and fields.keys() <= _FIELDS, fields
+    if fields.get("status") in ("done", "error"):
+        fields["finished_at"] = _now()
+    for k in ("payload", "result"):
+        if k in fields:
+            fields[k] = json.dumps(fields[k])
+    _run(f"UPDATE tasks SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", *fields.values(), id)
 
 
-def delete_job(user_id, id):
-    """Haalt een klare of mislukte job uit de lijst. None als hij niet bestaat, False als hij nog loopt."""
+def tasks(status):
+    """Alle taken met deze status, oudste eerst (voor de scheduler)."""
+    return [_task(r) for r in _all(_POSITION + " WHERE t.status = ? ORDER BY t.id", status)]
+
+
+def user_tasks(user_id):
+    """Wat de gebruiker moet zien: wachtend, bezig, mislukt, en wat net klaar is."""
+    since = (datetime.now(timezone.utc) - timedelta(minutes=SHOW_DONE_MINUTES)).isoformat()
+    return [
+        _task(r)
+        for r in _all(
+            _POSITION + " WHERE t.user_id = ? AND (t.status != 'done' OR t.finished_at > ?) ORDER BY t.id",
+            user_id, since,
+        )
+    ]
+
+
+def delete_task(user_id, id):
+    """Wachtend: uit de wachtrij. Klaar of mislukt: uit de lijst. None = bestaat niet, False = draait nu."""
     with _db() as conn, conn:
-        row = conn.execute("SELECT status FROM training_jobs WHERE id = ? AND user_id = ?", (id, user_id)).fetchone()
+        row = conn.execute("SELECT status FROM tasks WHERE id = ? AND user_id = ?", (id, user_id)).fetchone()
         if row is None:
             return None
-        if row["status"] in ACTIVE:
+        if row["status"] == "running":
             return False
-        conn.execute("DELETE FROM training_jobs WHERE id = ?", (id,))
+        conn.execute("DELETE FROM tasks WHERE id = ?", (id,))
         return True
+
+
+def prune_tasks():
+    since = (datetime.now(timezone.utc) - timedelta(days=KEEP_DONE_DAYS)).isoformat()
+    _run("DELETE FROM tasks WHERE status = 'done' AND finished_at < ?", since)
 
 
 # --- gegenereerde beelden

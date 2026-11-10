@@ -229,6 +229,9 @@ a.overview-card:hover h2 { color: var(--color-accent); }
 .generation-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem .9rem; font-size: .8rem; }
 .generation-meta dt { color: var(--color-muted); font-weight: 600; }
 .generation-meta dd { overflow-wrap: anywhere; }
+.queue-list { display: grid; gap: .5rem; margin-top: 1rem; }
+.queue-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .75rem; padding: .6rem .75rem; border: 1px solid #c8d6e9; border-radius: var(--radius); background: var(--blue-tint); }
+.queue-prompt { font-size: .84rem; font-weight: 600; overflow-wrap: anywhere; }
 .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: .45rem; margin-top: .6rem; }
 .history-grid button { display: block; width: 100%; overflow: hidden; border: 2px solid transparent; border-radius: var(--radius); }
 .history-grid button[aria-pressed="true"] { border-color: var(--color-accent); }

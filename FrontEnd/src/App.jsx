@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { PageHeading, TrainingStatus, isActive } from './components.jsx'
+import { PageHeading, TaskStatus, isActive } from './components.jsx'
 import { listWorks } from './services/portfolio.js'
-import { listTrainings } from './services/ai.js'
+import { listTasks } from './services/ai.js'
 import Portfolio from './pages/Portfolio.jsx'
 import WorkDetail from './pages/WorkDetail.jsx'
 import Inspiration from './pages/Inspiration.jsx'
@@ -42,7 +42,7 @@ function Settings() {
       <PageHeading title="Instellingen" subtitle="De werkruimte van Student Fontys." />
       <article className="panel overview-card">
         <h2>Demomodus</h2>
-        <p className="subtitle">Je kunstwerken, LoRA’s en gemaakte beelden worden bewaard. Bewaarde inspiratie blijft in dit browserprofiel. De sparringpartner in het AI Atelier geeft nog voorbeeldreacties.</p>
+        <p className="subtitle">Je kunstwerken, LoRA’s en gemaakte beelden worden bewaard. Bewaarde inspiratie blijft in dit browserprofiel.</p>
       </article>
     </section>
   )
@@ -59,26 +59,27 @@ export default function App() {
   const works = customWorks
   const work = works.find((item) => item.id === id)
   const active = page === 'werk' ? 'portfolio' : page
-  const [trainings, setTrainings] = useState([])
+  // De wachtrij voor de GPU: trainingen, beelden en chatvragen. Eén bron voor de statusbalk en alle pagina's.
+  const [tasks, setTasks] = useState([])
   const [finished, setFinished] = useState(() => new Set())
   const seenActive = useRef(new Set())
-  const anyActive = trainings.some(isActive)
+  const anyActive = tasks.some(isActive)
 
-  const refreshTrainings = useCallback(() => listTrainings().then((list) => {
-    // Alleen trainingen die je in deze sessie hebt zien lopen, melden we als klaar of mislukt.
-    const done = list.filter((training) => !isActive(training) && seenActive.current.has(training.id))
-    list.filter(isActive).forEach((training) => seenActive.current.add(training.id))
-    done.forEach((training) => seenActive.current.delete(training.id))
-    if (done.length) setFinished((current) => new Set([...current, ...done.map((training) => training.id)]))
-    setTrainings(list)
+  const refreshTasks = useCallback(() => listTasks().then((list) => {
+    // Alleen taken die je in deze sessie hebt zien lopen, melden we als klaar of mislukt.
+    const done = list.filter((task) => !isActive(task) && seenActive.current.has(task.id))
+    list.filter(isActive).forEach((task) => seenActive.current.add(task.id))
+    done.forEach((task) => seenActive.current.delete(task.id))
+    if (done.length) setFinished((current) => new Set([...current, ...done.map((task) => task.id)]))
+    setTasks(list)
   }).catch(() => {}), [])
 
-  useEffect(() => { refreshTrainings() }, [refreshTrainings])
+  useEffect(() => { refreshTasks() }, [refreshTasks])
   useEffect(() => {
     if (!anyActive) return
-    const timer = setInterval(refreshTrainings, 5000)
+    const timer = setInterval(refreshTasks, 3000)
     return () => clearInterval(timer)
-  }, [anyActive, refreshTrainings])
+  }, [anyActive, refreshTasks])
 
   function dismiss(id) {
     setFinished((current) => new Set([...current].filter((item) => item !== id)))
@@ -137,12 +138,12 @@ export default function App() {
     case 'portfolio': content = <Portfolio works={works} onAdd={onAdd} />; break
     case 'werk': content = <WorkDetail work={work} loading={loading} onDelete={onDelete} />; break
     case 'inspiratie': content = <Inspiration />; break
-    case 'loras': content = <Loras works={works} loading={loading} trainings={trainings} onTrainingsChange={refreshTrainings} />; break
+    case 'loras': content = <Loras works={works} loading={loading} tasks={tasks} onTasksChange={refreshTasks} />; break
     case 'atelier':
       content = loading && id && id !== 'uitdaging' && id !== 'lora' && !work
         ? <h1>Referentiewerk laden…</h1>
         : <Atelier key={route} works={works} selected={work} challenge={id === 'uitdaging'}
-            loraId={id === 'lora' ? Number(route.split('/')[3]) : undefined} trainings={trainings} onSaveWork={onSaveWork} />
+            loraId={id === 'lora' ? Number(route.split('/')[3]) : undefined} tasks={tasks} onTasksChange={refreshTasks} onSaveWork={onSaveWork} />
       break
     case 'instellingen': content = <Settings />; break
     default: content = <PageHeading title="Pagina niet gevonden" subtitle="Ga verder in je werkruimte."><a className="pill primary" href="#/portfolio">Terug naar portfolio</a></PageHeading>
@@ -166,7 +167,7 @@ export default function App() {
             <div><strong>Student Fontys</strong><small>Kunst &amp; Design</small></div>
           </div>
         </div>
-        <TrainingStatus trainings={trainings} finished={finished} onDismiss={dismiss} />
+        <TaskStatus tasks={tasks} finished={finished} onDismiss={dismiss} />
       </header>
       <main id="main" className={page === 'portfolio' ? 'main-portfolio' : 'main-content'} tabIndex="-1" ref={main}>
         {page !== 'portfolio' && <p className="eyebrow breadcrumb">ArtLab&nbsp; / &nbsp;{pageNames[page] ?? 'Werkruimte'}</p>}
