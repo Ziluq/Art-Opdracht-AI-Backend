@@ -29,10 +29,25 @@ Vul daarna `.env` in:
 
 ## Folders
 
-/app voor de applicatie
+/app voor de applicatie (`app/__init__.py` maakt de FastAPI-app)
 /app/util voor dingen zoals de database handler en de api handler
 /app/util/inference voor de clients van de GPU-nodes
 /app/routes voor alle routes met de front end.
+/FrontEnd voor de ArtLab-frontend (React + Vite, eigen Dockerfile, zie `FrontEnd/README.md`).
+
+## Docker
+
+Backend en frontend draaien elk in een eigen container:
+
+```bash
+cp .env.example .env   # invullen
+docker compose up --build
+```
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000/docs
+
+`certs/` en `data/` worden als volume gemount, niet in de image gebakken.
 
 ## GPU-nodes
 
@@ -68,7 +83,7 @@ LoRA trainen: `create_dataset` -> `train` -> `job` (pollen tot status
 ## Run locally
 
 ```bash
-uvicorn main:app --reload --env-file .env
+uvicorn app:app --reload --env-file .env
 ```
 
 The server runs at http://127.0.0.1:8000. Interactive API documentation is

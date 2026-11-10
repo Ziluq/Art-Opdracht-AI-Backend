@@ -1,0 +1,8 @@
+FrontEnd
+.git
+.venv
+venv
+__pycache__
+.env
+certs
+data
