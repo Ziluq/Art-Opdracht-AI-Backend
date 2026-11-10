@@ -1,5 +1,5 @@
 // Backend-aansluitpunt: /api/portfolio. Vite (dev) en nginx (Docker) sturen /api door naar de backend.
-async function request(url, options, failed = 'Opslaan is mislukt. Probeer het opnieuw.') {
+export async function request(url, options, failed = 'Opslaan is mislukt. Probeer het opnieuw.') {
   const response = await fetch(url, options)
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : failed)

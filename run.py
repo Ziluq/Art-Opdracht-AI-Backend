@@ -3,10 +3,13 @@
 Gebruik: python run.py   (Ctrl+C stopt beide)
 Backend: http://127.0.0.1:8000/docs  Frontend: http://localhost:5173
 """
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from dotenv import dotenv_values  # komt mee met uvicorn[standard]
 
 root = Path(__file__).parent
 frontend = root / "FrontEnd"
@@ -16,11 +19,11 @@ if not (frontend / "node_modules").exists():
     subprocess.run([npm, "ci"], cwd=frontend, check=True)
 
 backend_cmd = [sys.executable, "-m", "uvicorn", "app:app", "--reload"]
-if (root / ".env").exists():
-    backend_cmd += ["--env-file", ".env"]
+# Zelf in de omgeving zetten: met --reload kwam --env-file op Windows niet aan in het werkproces (lege INFERENCE_HOSTS).
+env = {**dotenv_values(root / ".env"), **os.environ} if (root / ".env").exists() else None
 
 procs = [
-    subprocess.Popen(backend_cmd, cwd=root),
+    subprocess.Popen(backend_cmd, cwd=root, env=env),
     subprocess.Popen([npm, "run", "dev"], cwd=frontend),
 ]
 try:
