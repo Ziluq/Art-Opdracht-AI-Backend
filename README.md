@@ -3,6 +3,11 @@ Dit is de backend applicatie voor de Art opdracht van de Minor AI for society.
 
 FastAPI-backend met PostgreSQL-accounts en inloggen.
 
+## Rollout
+
+Zie [de rollout-handleiding](docs/ROLLOUT.md) voor serverinstallatie, PostgreSQL,
+2FA-configuratie, controles, back-ups en rollback.
+
 ## Setup
 
 Requires Python 3.10 or newer.
@@ -17,9 +22,11 @@ On Windows, activate the environment with `.venv\Scripts\activate`.
 
 ## Folders
 
-/app voor de applicatie
-/app/util voor dingen zoals de database handler en de api handler
-/app/routes voor alle routes met de front end. 
+- `app/routes/auth.py`: API-routes voor accounts, inloggen en 2FA.
+- `app/schemas/auth.py`: invoer- en uitvoermodellen voor de API en Swagger.
+- `app/util/Database.py`: databaselogica, wachtwoordcontrole en sessies.
+- `app/util/QRCode.py`: lokale generatie van authenticator-QR-codes.
+- `tests/`: integratietests met tijdelijke accounts in PostgreSQL.
 
 
 ## Run locally
@@ -117,3 +124,13 @@ Voeg de uitvoer toe als `MFA_ENCRYPTION_KEY=...` in je lokale `.env`.
 Voor toegang buiten localhost is HTTPS nodig. De implementatie volgt de
 [PyOTP-richtlijnen](https://pyauth.github.io/pyotp/) voor geheime sleutels,
 eenmalig gebruik en het beperken van inlogpogingen.
+
+## Code opmaken en controleren
+
+Installeer eerst `requirements-dev.txt`. De formatter en linter gebruiken
+`pyproject.toml` voor consistente opmaak en Python 3.10-compatibiliteit.
+
+```bash
+python -m ruff format app main.py tests
+python -m ruff check app main.py tests
+```
