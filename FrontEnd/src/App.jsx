@@ -7,6 +7,8 @@ import WorkDetail from './pages/WorkDetail.jsx'
 import Inspiration from './pages/Inspiration.jsx'
 import Atelier from './pages/Atelier.jsx'
 import Loras from './pages/Loras.jsx'
+import Login from './pages/Login.jsx'
+import { getToken, logout, me } from './services/auth.js'
 
 const navigation = [
   ['overzicht', 'Overzicht'],
@@ -36,10 +38,12 @@ function Overview({ count }) {
   )
 }
 
-function Settings() {
+function Settings({ account }) {
   return (
     <section>
-      <PageHeading title="Instellingen" subtitle="De werkruimte van Student Fontys." />
+      <PageHeading title="Instellingen" subtitle={'De werkruimte van ' + account.username + '.'}>
+        <button className="pill" onClick={logout}>Uitloggen</button>
+      </PageHeading>
       <article className="panel overview-card">
         <h2>Demomodus</h2>
         <p className="subtitle">Je kunstwerken, LoRA’s en gemaakte beelden worden bewaard. Bewaarde inspiratie blijft in dit browserprofiel.</p>
@@ -49,6 +53,20 @@ function Settings() {
 }
 
 export default function App() {
+  const [token, setToken] = useState(getToken)
+  const [account, setAccount] = useState(null)
+
+  useEffect(() => {
+    // Bij een verlopen token logt request() zelf uit (401).
+    if (token) me().then(setAccount).catch(() => {})
+  }, [token])
+
+  if (!token) return <Login onLogin={() => setToken(getToken())} />
+  if (!account) return <main className="login" aria-busy="true"><p className="subtitle">Werkruimte laden…</p></main>
+  return <Workspace account={account} />
+}
+
+function Workspace({ account }) {
   const [route, setRoute] = useState(getRoute)
   const [customWorks, setCustomWorks] = useState([])
   const [loading, setLoading] = useState(true)
@@ -145,7 +163,7 @@ export default function App() {
         : <Atelier key={route} works={works} selected={work} challenge={id === 'uitdaging'}
             loraId={id === 'lora' ? Number(route.split('/')[3]) : undefined} tasks={tasks} onTasksChange={refreshTasks} onSaveWork={onSaveWork} />
       break
-    case 'instellingen': content = <Settings />; break
+    case 'instellingen': content = <Settings account={account} />; break
     default: content = <PageHeading title="Pagina niet gevonden" subtitle="Ga verder in je werkruimte."><a className="pill primary" href="#/portfolio">Terug naar portfolio</a></PageHeading>
   }
 
@@ -164,7 +182,7 @@ export default function App() {
           </nav>
           <div className="profile">
             <span className="profile-dot" aria-hidden="true" />
-            <div><strong>Student Fontys</strong><small>Kunst &amp; Design</small></div>
+            <div><strong>{account.username}</strong><small>Kunst &amp; Design</small></div>
           </div>
         </div>
         <TaskStatus tasks={tasks} finished={finished} onDismiss={dismiss} />

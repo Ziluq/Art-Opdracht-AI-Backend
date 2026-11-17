@@ -1,3 +1,4 @@
+import { imageUrl } from '../services/auth.js'
 import { useEffect, useRef, useState } from 'react'
 import { PageHeading, TaskProgress, WorkCard } from '../components.jsx'
 import { askChat, cancelTask, deleteGeneration, generate, listGenerations, listLoras } from '../services/ai.js'
@@ -171,7 +172,7 @@ function Studio({ loraId, tasks, onTasksChange, onSaveWork }) {
       )}
       {current ? (
         <figure className="generation-result" aria-live="polite">
-          <img src={current.image} alt={current.prompt} />
+          <img src={imageUrl(current.image)} alt={current.prompt} />
           <figcaption>
             <GenerationMeta generation={current} />
             <div className="flex flex-wrap items-center gap-3 mt-3">
@@ -180,7 +181,7 @@ function Studio({ loraId, tasks, onTasksChange, onSaveWork }) {
                 : <button type="button" className="pill primary" disabled={state === 'saving'} onClick={() => save(current)}>
                   {state === 'saving' ? 'Opslaan…' : 'Zet in portfolio'}
                 </button>}
-              <a className="text-link" href={current.image} download={'artlab-' + current.seed + '.png'}>↓ Download PNG</a>
+              <a className="text-link" href={imageUrl(current.image)} download={'artlab-' + current.seed + '.png'}>↓ Download PNG</a>
               <button type="button" className="text-link" onClick={() => remove(current)}>Verwijder</button>
             </div>
           </figcaption>
@@ -199,7 +200,7 @@ function Studio({ loraId, tasks, onTasksChange, onSaveWork }) {
             {history.map((item) => (
               <li key={item.id}>
                 <button type="button" aria-pressed={item.id === current?.id} onClick={() => setCurrent(item)}>
-                  <img src={item.image} alt={item.prompt} />
+                  <img src={imageUrl(item.image)} alt={item.prompt} />
                 </button>
               </li>
             ))}

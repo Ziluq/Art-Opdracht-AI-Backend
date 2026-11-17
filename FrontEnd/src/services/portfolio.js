@@ -1,6 +1,12 @@
-// Backend-aansluitpunt: /api/portfolio. Vite (dev) en nginx (Docker) sturen /api door naar de backend.
-export async function request(url, options, failed = 'Opslaan is mislukt. Probeer het opnieuw.') {
-  const response = await fetch(url, options)
+// Backend-aansluitpunt: /api/portfolio. Vite (dev) en nginx (Docker) sturen /api en /auth door naar de backend.
+import { getToken, imageUrl, logout } from './auth.js'
+
+export async function request(url, options = {}, failed = 'Opslaan is mislukt. Probeer het opnieuw.') {
+  const token = getToken()
+  const headers = token ? { ...options.headers, Authorization: 'Bearer ' + token } : options.headers
+  const response = await fetch(url, { ...options, headers })
+  // Sessie verlopen of account weg: terug naar het inlogscherm.
+  if (response.status === 401 && token) logout()
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : failed)
   return body
@@ -13,7 +19,7 @@ export async function addWork({ image, tags = [], ...fields }) {
   const form = new FormData()
   for (const [key, value] of Object.entries(fields)) form.append(key, value)
   tags.forEach((tag) => form.append('tags', tag))
-  form.append('image', await (await fetch(image)).blob())
+  form.append('image', await (await fetch(imageUrl(image))).blob())
   return request('/api/portfolio', { method: 'POST', body: form })
 }
 

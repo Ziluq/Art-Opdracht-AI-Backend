@@ -1,9 +1,12 @@
+import shutil
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.routes.ai import drop_lora_file
+from app.routes.portfolio import user_dir
 from app.schemas.auth import (
     Account,
     Credentials,
@@ -14,8 +17,10 @@ from app.schemas.auth import (
     RecoveryCodes,
     Token,
 )
+from app.util import store
 from app.util.Database import Database, MFAConflict, UsernameTaken
 from app.util.QRCode import authenticator_qr
+from app.util.users import unauthorized
 
 router = APIRouter(prefix="/auth", tags=["Accounts"])
 bearer = HTTPBearer()
@@ -29,15 +34,6 @@ def database(request: Request) -> Database:
 # FastAPI levert via deze dependencies de databasehelper en het Bearer-token aan de routes.
 DatabaseDependency = Annotated[Database, Depends(database)]
 BearerCredentials = Annotated[HTTPAuthorizationCredentials, Depends(bearer)]
-
-
-def unauthorized() -> HTTPException:
-    """Maak een algemene 401-fout zonder prijs te geven welke inlogcontrole mislukte."""
-    return HTTPException(
-        401,
-        "Ongeldige inloggegevens of verlopen sessie",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
 
 
 @router.post("/register", response_model=Account, status_code=201)
@@ -69,10 +65,19 @@ def me(auth: BearerCredentials, db: DatabaseDependency):
 
 
 @router.delete("/me", status_code=204)
-def delete_account(auth: BearerCredentials, db: DatabaseDependency):
-    """Verwijder het eigen account en geef bij succes een lege HTTP 204-respons terug."""
+async def delete_account(auth: BearerCredentials, db: DatabaseDependency):
+    """Verwijder het eigen account met al zijn werken, LoRA's en beelden; bij succes HTTP 204."""
+    account = db.get_account(auth.credentials)
+    if account is None:
+        raise unauthorized()
+    shas = {lora["sha256"] for lora in store.loras(account["id"])}
+    # De rijen in works, loras, tasks en generations gaan mee (ON DELETE CASCADE).
     if not db.delete_account(auth.credentials):
         raise unauthorized()
+    # shortcut: een taak die nu nog op een GPU draait kan daarna een los beeld in deze map zetten.
+    shutil.rmtree(user_dir(account["id"]), ignore_errors=True)
+    for sha in store.unused_shas(shas):
+        await drop_lora_file(sha)
     return Response(status_code=204)
 
 

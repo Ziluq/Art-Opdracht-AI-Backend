@@ -1,3 +1,4 @@
+import { imageUrl } from './services/auth.js'
 import { palettes } from './data.js'
 
 export function PageHeading({ title, subtitle, children }) {
@@ -27,7 +28,7 @@ export function Art({ work, detail = false }) {
   return (
     <div className={'art-visual' + (detail ? ' art-detail' : '')}
       style={{ '--art-bg': background, '--art-first': first, '--art-second': second }}>
-      {work.image ? <img src={work.image} alt={detail ? work.title : ''} /> : (
+      {work.image ? <img src={imageUrl(work.image)} alt={detail ? work.title : ''} /> : (
         <div className="art-shapes" role={detail ? 'img' : undefined}
           aria-label={detail ? 'Abstracte compositie van twee overlappende vormen' : undefined}
           aria-hidden={detail ? undefined : true}>

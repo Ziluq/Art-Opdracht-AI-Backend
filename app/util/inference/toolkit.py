@@ -113,7 +113,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
 
 async def train(node, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000):
     """Start een LoRA-training en geeft het job-id. `name` moet uniek zijn op de node (anders 409).
-    Sla de job op met litesqldb.add_job(HOSTS[node], job_id, ...) om hem na een herstart terug te vinden.
+    Sla de job op met store.add_job(HOSTS[node], job_id, ...) om hem na een herstart terug te vinden.
 
     Het basismodel kiest de applicatie:
       model: het model-blok van ai-toolkit, bv. {"name_or_path": "<hf-repo>", "arch": "<arch>",
@@ -147,7 +147,7 @@ async def download_lora(node, job_id):
     """Haalt de eind-LoRA op naar LORA_DIR/<sha256>.safetensors.
 
     Geeft sha256, base_model en trigger_word terug, rechtstreeks uit de trainingsconfig (niet overtypen).
-    Sla ze op met litesqldb.add_lora(user_id, name, **result, dataset_id=...).
+    Sla ze op met store.add_lora(user_id, name, **result, dataset_id=...).
     """
     j = await job(node, job_id)
     files = (await _get(node, f"/api/jobs/{job_id}/files"))["files"]

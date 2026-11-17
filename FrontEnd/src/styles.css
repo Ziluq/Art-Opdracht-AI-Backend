@@ -195,6 +195,13 @@ a.overview-card:hover h2 { color: var(--color-accent); }
 .form-fields small { color: var(--color-muted); }
 .upload-preview { max-width: 100%; max-height: 96px; border-radius: var(--radius); }
 
+.login { display: grid; justify-items: center; align-content: start; gap: 1.25rem; min-height: 100dvh; padding: clamp(2rem, 12vh, 7rem) 1rem 2rem; }
+.login-form { display: grid; gap: .9rem; width: min(24rem, 100%); padding: clamp(1.25rem, 5vw, 2rem); }
+.login-form h1 { font-size: 1.5rem; text-wrap: balance; }
+.login-form .form-fields { margin-top: 0; }
+.login-submit { min-height: 44px; }
+.login-form .text-link { justify-self: start; min-height: 44px; }
+
 .training-bar { border-top: 1px solid #e1e1de; background: var(--blue-tint); }
 .training-bar-inner { max-width: 1510px; margin-inline: auto; padding: .45rem var(--edge); display: flex; flex-wrap: wrap; gap: .5rem; }
 .training-pill { display: inline-flex; align-items: center; gap: .5rem; min-height: 36px; padding: .3rem .75rem; border: 1px solid #c8d6e9; border-radius: var(--radius); background: #fff; color: #273e68; font-size: .8rem; }

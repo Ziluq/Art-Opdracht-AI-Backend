@@ -14,13 +14,13 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 
 from app.routes.portfolio import user_dir
-from app.util import litesqldb, trainer
+from app.util import store, trainer
 from app.util.inference import imagegen
 from app.util.users import current_user
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["ai"])
-User =Annotated[str, Depends(current_user)]
+User = Annotated[int, Depends(current_user)]
 TRAINABLE = ("jpg", "png", "webp")  # ai-toolkit leest geen gif of avif
 MIN_WORKS, MAX_WORKS = trainer.MIN_WORKS, 30
 PUBLIC = ("name", "work_ids", "lora_id", "prompt", "seed")  # de rest van de payload is intern (paden, berichten)
@@ -37,12 +37,12 @@ def _public(task):
 
 
 def _enqueue(user_id, kind, payload):
-    task_id = litesqldb.add_task(user_id, kind, payload)
-    return next(_public(t) for t in litesqldb.user_tasks(user_id) if t["id"] == task_id)
+    task_id = store.add_task(user_id, kind, payload)
+    return next(_public(t) for t in store.user_tasks(user_id) if t["id"] == task_id)
 
 
 def _works(user_id, ids):
-    works = {w["id"]: w for w in litesqldb.list_works(user_id)}
+    works = {w["id"]: w for w in store.list_works(user_id)}
     if any(i not in works for i in ids):
         raise HTTPException(404, "Een van de gekozen werken bestaat niet meer.")
     return [works[i] for i in ids]
@@ -53,12 +53,12 @@ def _works(user_id, ids):
 
 @router.get("/tasks")
 def list_tasks(user_id: User):
-    return [_public(t) for t in litesqldb.user_tasks(user_id)]
+    return [_public(t) for t in store.user_tasks(user_id)]
 
 
 @router.delete("/tasks/{task_id}", status_code=204)
 def remove_task(user_id: User, task_id: int):
-    done = litesqldb.delete_task(user_id, task_id)
+    done = store.delete_task(user_id, task_id)
     if done is None:
         raise HTTPException(404, "Deze taak bestaat niet meer.")
     if not done:
@@ -99,29 +99,34 @@ class RenameIn(BaseModel):
 def list_loras(user_id: User):
     return [
         {**r, "work_count": len(r["dataset_id"].split(",")) if r["dataset_id"] else 0}
-        for r in litesqldb.loras(user_id)
+        for r in store.loras(user_id)
     ]
 
 
 @router.patch("/loras/{lora_id}")
 def rename_lora(user_id: User, lora_id: int, body: RenameIn):
-    if not litesqldb.rename_lora(user_id, lora_id, body.name.strip()):
+    if not store.rename_lora(user_id, lora_id, body.name.strip()):
         raise HTTPException(404, "Deze LoRA bestaat niet meer.")
-    return litesqldb.get_lora(user_id, lora_id)
+    return store.get_lora(user_id, lora_id)
 
 
 @router.delete("/loras/{lora_id}", status_code=204)
 async def remove_lora(user_id: User, lora_id: int):
-    lora = litesqldb.get_lora(user_id, lora_id)
+    lora = store.get_lora(user_id, lora_id)
     if lora is None:
         raise HTTPException(404, "Deze LoRA bestaat niet meer.")
-    if litesqldb.delete_lora(user_id, lora_id):  # niemand gebruikt het bestand nog
-        (imagegen.LORA_DIR / f"{lora['sha256']}.safetensors").unlink(missing_ok=True)
-        try:
-            await imagegen.delete_lora(lora["sha256"])
-        except (httpx.HTTPError, imagegen.InferenceError):
-            # ponytail: node onbereikbaar = LoRA blijft daar tot de node herstart (tmpfs). Retry-lijst als dat telt.
-            log.warning("LoRA %s niet van alle nodes verwijderd", lora["sha256"])
+    if store.delete_lora(user_id, lora_id):  # niemand gebruikt het bestand nog
+        await drop_lora_file(lora["sha256"])
+
+
+async def drop_lora_file(sha):
+    """Het LoRA-bestand weg uit de backend en van de GPU-nodes. Alleen als geen LoRA-rij het nog gebruikt."""
+    (imagegen.LORA_DIR / f"{sha}.safetensors").unlink(missing_ok=True)
+    try:
+        await imagegen.delete_lora(sha)
+    except (httpx.HTTPError, imagegen.InferenceError):
+        # ponytail: node onbereikbaar = LoRA blijft daar tot de node herstart (tmpfs). Retry-lijst als dat telt.
+        log.warning("LoRA %s niet van alle nodes verwijderd", sha)
 
 
 # --- gegenereerde beelden
@@ -135,12 +140,12 @@ class GenerateIn(BaseModel):
 
 @router.get("/generations")
 def list_generations(user_id: User):
-    return litesqldb.list_generations(user_id)
+    return store.list_generations(user_id)
 
 
 @router.post("/generations", status_code=202)
 def generate(user_id: User, body: GenerateIn):
-    if litesqldb.get_lora(user_id, body.lora_id) is None:
+    if store.get_lora(user_id, body.lora_id) is None:
         raise HTTPException(404, "Deze LoRA bestaat niet meer.")
     seed = secrets.randbelow(2**31) if body.seed is None else body.seed  # nu kiezen: hoort bij de metadata
     return _enqueue(user_id, "generate", {
@@ -151,7 +156,7 @@ def generate(user_id: User, body: GenerateIn):
 
 @router.delete("/generations/{gen_id}", status_code=204)
 def remove_generation(user_id: User, gen_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]):
-    image = litesqldb.delete_generation(user_id, gen_id)
+    image = store.delete_generation(user_id, gen_id)
     if image is None:
         raise HTTPException(404, "Dit beeld bestaat niet meer.")
     _image_path(user_id, image).unlink(missing_ok=True)

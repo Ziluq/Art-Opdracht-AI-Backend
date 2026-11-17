@@ -1,48 +1,48 @@
-"""Lichte SQLite-opslag (stdlib sqlite3) voor portfolio-werken, LoRA's, services per host, de takenwachtrij
-voor de GPU-nodes en gegenereerde beelden.
+"""Opslag in PostgreSQL (dezelfde database als de accounts) voor portfolio-werken, LoRA's, services per host,
+de takenwachtrij voor de GPU-nodes en gegenereerde beelden.
 
-Los van de permanente db.py uit een andere branch; later samenvoegen. Elke functie opent een eigen
-verbinding, dus veilig vanuit FastAPI's threadpool.
-
-Klaar voor meerdere gebruikers: alles wat van iemand is heeft een user_id (uit app.util.users), en
-functies die één rij lezen of verwijderen vragen de user_id mee, zodat niemand bij andermans rij kan.
-LoRA-bestanden zelf staan gedeeld op sha256 (zelfde bestand = één kopie); de rij bepaalt van wie hij is.
+Elke functie opent een eigen verbinding, dus veilig vanuit FastAPI's threadpool en de scheduler.
+Alles wat van iemand is heeft een user_id (users.id uit de auth), en functies die één rij lezen of verwijderen
+vragen de user_id mee, zodat niemand bij andermans rij kan. Verwijder je een account, dan gaan zijn rijen mee
+(ON DELETE CASCADE). LoRA-bestanden zelf staan gedeeld op sha256 (zelfde bestand = één kopie); de rij bepaalt
+van wie hij is.
 """
 
-import json
 import os
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-DB_PATH = Path(os.getenv("DB_PATH", "data/app.db"))
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS works (
-    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, medium TEXT NOT NULL,
-    description TEXT NOT NULL, tags TEXT NOT NULL, date TEXT NOT NULL, image TEXT NOT NULL
+    id TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, medium TEXT NOT NULL, description TEXT NOT NULL, tags TEXT[] NOT NULL,
+    date TIMESTAMPTZ NOT NULL, image TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS loras (
     -- sha256 niet uniek: twee rijen kunnen hetzelfde bestand hebben
-    id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL,
-    base_model TEXT NOT NULL, trigger_word TEXT NOT NULL, dataset_id TEXT, created_at TEXT NOT NULL
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, sha256 TEXT NOT NULL,
+    base_model TEXT NOT NULL, trigger_word TEXT NOT NULL, dataset_id TEXT, created_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS node_services (
-    host TEXT PRIMARY KEY, imagegen INTEGER NOT NULL, ollama INTEGER NOT NULL, toolkit INTEGER NOT NULL,
-    checked_at TEXT NOT NULL
+    host TEXT PRIMARY KEY, imagegen BOOLEAN NOT NULL, ollama BOOLEAN NOT NULL, toolkit BOOLEAN NOT NULL,
+    checked_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tasks (
     -- Wachtrij voor de GPU-nodes (app.util.scheduler). host is het adres waarop hij draait, gezet bij de start.
-    id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, host TEXT,
-    payload TEXT NOT NULL, result TEXT, progress REAL NOT NULL DEFAULT 0, info TEXT, error TEXT,
-    created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, status TEXT NOT NULL,
+    host TEXT, payload JSONB NOT NULL, result JSONB, progress DOUBLE PRECISION NOT NULL DEFAULT 0, info TEXT,
+    error TEXT, created_at TIMESTAMPTZ NOT NULL, started_at TIMESTAMPTZ, finished_at TIMESTAMPTZ
 );
 CREATE TABLE IF NOT EXISTS generations (
     -- lora_name en lora_sha256 los opgeslagen: de metadata klopt nog na hernoemen of verwijderen van de LoRA
-    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, prompt TEXT NOT NULL, seed INTEGER NOT NULL,
-    base_model TEXT NOT NULL, lora_id INTEGER, lora_name TEXT NOT NULL, lora_sha256 TEXT NOT NULL,
-    image TEXT NOT NULL, date TEXT NOT NULL
+    id TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, prompt TEXT NOT NULL,
+    seed BIGINT NOT NULL, base_model TEXT NOT NULL, lora_id BIGINT, lora_name TEXT NOT NULL,
+    lora_sha256 TEXT NOT NULL, image TEXT NOT NULL, date TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS works_user ON works (user_id, date);
 CREATE INDEX IF NOT EXISTS loras_user ON loras (user_id);
@@ -54,47 +54,35 @@ CREATE INDEX IF NOT EXISTS generations_user ON generations (user_id, date);
 
 
 def _now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc)
 
 
 def _db():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
-    _migrate(conn)
-    return closing(conn)
+    """Verbinding die rijen als dict geeft. `with _db() as conn`: commit bij succes, rollback bij een fout.
 
-
-def _migrate(conn):
-    """Lopende trainingen uit de oude tabel training_jobs overnemen in tasks, eenmalig per rij.
-
-    ponytail: weghalen zodra er geen database van vóór de wachtrij meer is.
+    shortcut: elke aanroep een nieuwe verbinding (geen pool); psycopg_pool erbij als dat te traag wordt.
     """
-    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'training_jobs'").fetchone():
-        return
-    with conn:
-        for r in conn.execute(
-            "SELECT * FROM training_jobs WHERE status IN ('queued', 'running', 'stopping')"
-        ).fetchall():
-            payload = {"name": r["name"], "work_ids": json.loads(r["work_ids"]), "job_id": r["job_id"],
-                       "dataset": r["dataset"]}
-            conn.execute(
-                "INSERT INTO tasks (user_id, kind, status, host, payload, progress, created_at, started_at)"
-                " VALUES (?, 'train', 'running', ?, ?, ?, ?, ?)",
-                (r["user_id"], r["host"], json.dumps(payload), r["progress"], r["started_at"], r["started_at"]),
-            )
-            conn.execute("UPDATE training_jobs SET status = 'migrated' WHERE id = ?", (r["id"],))
+    # Database() in de lifespan laadt .env, dus DATABASE_URL staat er als de app draait.
+    url = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+    return psycopg.connect(url, row_factory=dict_row, connect_timeout=5)
+
+
+def initialize():
+    """Tabellen aanmaken. Na Database.initialize(): de users-tabel moet al bestaan."""
+    with _db() as conn:
+        conn.execute(SCHEMA)
 
 
 def _all(sql, *args):
     with _db() as conn:
-        return [dict(r) for r in conn.execute(sql, args)]
+        return conn.execute(sql, args).fetchall()
 
 
 def _run(sql, *args):
-    with _db() as conn, conn:
-        return conn.execute(sql, args)
+    """Voert uit en geeft (rowcount, eerste rij of None) terug."""
+    with _db() as conn:
+        cur = conn.execute(sql, args)
+        return cur.rowcount, cur.fetchone() if cur.description else None
 
 
 # --- portfolio
@@ -103,30 +91,23 @@ def _run(sql, *args):
 def add_work(user_id, work):
     _run(
         "INSERT INTO works (id, user_id, title, medium, description, tags, date, image)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        work["id"], user_id, work["title"], work["medium"], work["description"],
-        json.dumps(work["tags"], ensure_ascii=False), work["date"], work["image"],
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        work["id"], user_id, work["title"], work["medium"], work["description"], work["tags"], work["date"],
+        work["image"],
     )
 
 
 def list_works(user_id):
-    works = _all(
-        "SELECT id, title, medium, description, tags, date, image FROM works WHERE user_id = ? ORDER BY date DESC",
+    return _all(
+        "SELECT id, title, medium, description, tags, date, image FROM works WHERE user_id = %s ORDER BY date DESC",
         user_id,
     )
-    for w in works:
-        w["tags"] = json.loads(w["tags"])
-    return works
 
 
 def delete_work(user_id, work_id):
     """Verwijdert het werk. Geeft de image-URL terug, of None als het werk niet (meer) bestaat."""
-    with _db() as conn, conn:
-        row = conn.execute("SELECT image FROM works WHERE id = ? AND user_id = ?", (work_id, user_id)).fetchone()
-        if row is None:
-            return None
-        conn.execute("DELETE FROM works WHERE id = ? AND user_id = ?", (work_id, user_id))
-        return row["image"]
+    _, row = _run("DELETE FROM works WHERE id = %s AND user_id = %s RETURNING image", work_id, user_id)
+    return row["image"] if row else None
 
 
 # --- LoRA's (base_model en trigger_word uit toolkit.download_lora, niet overtypen)
@@ -135,35 +116,43 @@ def delete_work(user_id, work_id):
 def add_lora(user_id, name, sha256, base_model, trigger_word, dataset_id=None):
     return _run(
         "INSERT INTO loras (user_id, name, sha256, base_model, trigger_word, dataset_id, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
         user_id, name, sha256, base_model, trigger_word, dataset_id, _now(),
-    ).lastrowid
+    )[1]["id"]
 
 
 def loras(user_id):
-    return _all("SELECT * FROM loras WHERE user_id = ? ORDER BY id", user_id)
+    return _all("SELECT * FROM loras WHERE user_id = %s ORDER BY id", user_id)
 
 
 def get_lora(user_id, lora_id):
     """De LoRA als hij van deze gebruiker is, anders None. Gebruik dit vóór elke generate."""
-    rows = _all("SELECT * FROM loras WHERE id = ? AND user_id = ?", lora_id, user_id)
+    rows = _all("SELECT * FROM loras WHERE id = %s AND user_id = %s", lora_id, user_id)
     return rows[0] if rows else None
 
 
 def rename_lora(user_id, lora_id, name):
     """True als de LoRA van deze gebruiker is en hernoemd is."""
-    return _run("UPDATE loras SET name = ? WHERE id = ? AND user_id = ?", name, lora_id, user_id).rowcount == 1
+    return _run("UPDATE loras SET name = %s WHERE id = %s AND user_id = %s", name, lora_id, user_id)[0] == 1
 
 
 def delete_lora(user_id, lora_id):
     """Verwijdert de rij als hij van deze gebruiker is. True als geen enkele rij (van wie dan ook) het
     bestand nog gebruikt: verwijder dan het bestand en roep imagegen.delete_lora(sha) aan."""
-    with _db() as conn, conn:
-        row = conn.execute("SELECT sha256 FROM loras WHERE id = ? AND user_id = ?", (lora_id, user_id)).fetchone()
+    with _db() as conn:
+        row = conn.execute(
+            "DELETE FROM loras WHERE id = %s AND user_id = %s RETURNING sha256", (lora_id, user_id)
+        ).fetchone()
         if row is None:
             return False
-        conn.execute("DELETE FROM loras WHERE id = ?", (lora_id,))
-        return conn.execute("SELECT 1 FROM loras WHERE sha256 = ?", (row["sha256"],)).fetchone() is None
+        return conn.execute("SELECT 1 FROM loras WHERE sha256 = %s", (row["sha256"],)).fetchone() is None
+
+
+def unused_shas(shas):
+    """De sha256's uit `shas` die geen enkele LoRA-rij meer gebruikt (bijv. na het verwijderen van een account)."""
+    shas = set(shas)
+    used = _all("SELECT DISTINCT sha256 FROM loras WHERE sha256 = ANY(%s)", list(shas))
+    return shas - {r["sha256"] for r in used}
 
 
 # --- services per host (uitvoer van nodes.services())
@@ -171,20 +160,17 @@ def delete_lora(user_id, lora_id):
 
 def save_services(result):
     now = _now()
-    with _db() as conn, conn:
-        conn.executemany(
-            "INSERT OR REPLACE INTO node_services (host, imagegen, ollama, toolkit, checked_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            [(h, s["imagegen"], s["ollama"], s["toolkit"], now) for h, s in result.items()],
+    with _db() as conn:
+        conn.cursor().executemany(
+            "INSERT INTO node_services (host, imagegen, ollama, toolkit, checked_at) VALUES (%s, %s, %s, %s, %s)"
+            " ON CONFLICT (host) DO UPDATE SET imagegen = EXCLUDED.imagegen, ollama = EXCLUDED.ollama,"
+            " toolkit = EXCLUDED.toolkit, checked_at = EXCLUDED.checked_at",
+            [(h, bool(s["imagegen"]), bool(s["ollama"]), bool(s["toolkit"]), now) for h, s in result.items()],
         )
 
 
 def services():
-    rows = _all("SELECT * FROM node_services ORDER BY host")
-    for r in rows:
-        for k in ("imagegen", "ollama", "toolkit"):
-            r[k] = bool(r[k])
-    return rows
+    return _all("SELECT * FROM node_services ORDER BY host")
 
 
 # --- taken: de wachtrij voor de GPU-nodes (app.util.scheduler voert ze uit)
@@ -199,25 +185,20 @@ _POSITION = (
 )
 
 
-def _task(row):
-    row["payload"] = json.loads(row["payload"])
-    row["result"] = json.loads(row["result"]) if row["result"] else None
-    return row
-
-
 def add_task(user_id, kind, payload):
     return _run(
-        "INSERT INTO tasks (user_id, kind, status, payload, created_at) VALUES (?, ?, 'queued', ?, ?)",
-        user_id, kind, json.dumps(payload), _now(),
-    ).lastrowid
+        "INSERT INTO tasks (user_id, kind, status, payload, created_at) VALUES (%s, %s, 'queued', %s, %s)"
+        " RETURNING id",
+        user_id, kind, Jsonb(payload), _now(),
+    )[1]["id"]
 
 
 def claim_task(id, host):
     """True als de taak nu op deze host draait. False als hij intussen weg is (geannuleerd of al geclaimd)."""
     return _run(
-        "UPDATE tasks SET status = 'running', host = ?, started_at = ? WHERE id = ? AND status = 'queued'",
+        "UPDATE tasks SET status = 'running', host = %s, started_at = %s WHERE id = %s AND status = 'queued'",
         host, _now(), id,
-    ).rowcount == 1
+    )[0] == 1
 
 
 _FIELDS = {"status", "host", "payload", "result", "progress", "info", "error"}
@@ -229,42 +210,39 @@ def update_task(id, **fields):
         fields["finished_at"] = _now()
     for k in ("payload", "result"):
         if k in fields:
-            fields[k] = json.dumps(fields[k])
-    _run(f"UPDATE tasks SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", *fields.values(), id)
+            fields[k] = Jsonb(fields[k])
+    _run(f"UPDATE tasks SET {', '.join(k + ' = %s' for k in fields)} WHERE id = %s", *fields.values(), id)
 
 
 def tasks(status):
     """Alle taken met deze status, oudste eerst (voor de scheduler)."""
-    return [_task(r) for r in _all(_POSITION + " WHERE t.status = ? ORDER BY t.id", status)]
+    return _all(_POSITION + " WHERE t.status = %s ORDER BY t.id", status)
 
 
 def user_tasks(user_id):
     """Wat de gebruiker moet zien: wachtend, bezig, mislukt, en wat net klaar is."""
-    since = (datetime.now(timezone.utc) - timedelta(minutes=SHOW_DONE_MINUTES)).isoformat()
-    return [
-        _task(r)
-        for r in _all(
-            _POSITION + " WHERE t.user_id = ? AND (t.status != 'done' OR t.finished_at > ?) ORDER BY t.id",
-            user_id, since,
-        )
-    ]
+    return _all(
+        _POSITION + " WHERE t.user_id = %s AND (t.status != 'done' OR t.finished_at > %s) ORDER BY t.id",
+        user_id, _now() - timedelta(minutes=SHOW_DONE_MINUTES),
+    )
 
 
 def delete_task(user_id, id):
     """Wachtend: uit de wachtrij. Klaar of mislukt: uit de lijst. None = bestaat niet, False = draait nu."""
-    with _db() as conn, conn:
-        row = conn.execute("SELECT status FROM tasks WHERE id = ? AND user_id = ?", (id, user_id)).fetchone()
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT status FROM tasks WHERE id = %s AND user_id = %s FOR UPDATE", (id, user_id)
+        ).fetchone()
         if row is None:
             return None
         if row["status"] == "running":
             return False
-        conn.execute("DELETE FROM tasks WHERE id = ?", (id,))
+        conn.execute("DELETE FROM tasks WHERE id = %s", (id,))
         return True
 
 
 def prune_tasks():
-    since = (datetime.now(timezone.utc) - timedelta(days=KEEP_DONE_DAYS)).isoformat()
-    _run("DELETE FROM tasks WHERE status = 'done' AND finished_at < ?", since)
+    _run("DELETE FROM tasks WHERE status = 'done' AND finished_at < %s", _now() - timedelta(days=KEEP_DONE_DAYS))
 
 
 # --- gegenereerde beelden
@@ -273,7 +251,7 @@ def prune_tasks():
 def add_generation(user_id, g):
     _run(
         "INSERT INTO generations (id, user_id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, image, date)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         g["id"], user_id, g["prompt"], g["seed"], g["base_model"], g["lora_id"], g["lora_name"], g["lora_sha256"],
         g["image"], g["date"],
     )
@@ -282,16 +260,12 @@ def add_generation(user_id, g):
 def list_generations(user_id):
     return _all(
         "SELECT id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, image, date FROM generations"
-        " WHERE user_id = ? ORDER BY date DESC",
+        " WHERE user_id = %s ORDER BY date DESC",
         user_id,
     )
 
 
 def delete_generation(user_id, id):
     """Verwijdert het beeld. Geeft de image-URL terug, of None als het niet (meer) bestaat."""
-    with _db() as conn, conn:
-        row = conn.execute("SELECT image FROM generations WHERE id = ? AND user_id = ?", (id, user_id)).fetchone()
-        if row is None:
-            return None
-        conn.execute("DELETE FROM generations WHERE id = ?", (id,))
-        return row["image"]
+    _, row = _run("DELETE FROM generations WHERE id = %s AND user_id = %s RETURNING image", id, user_id)
+    return row["image"] if row else None

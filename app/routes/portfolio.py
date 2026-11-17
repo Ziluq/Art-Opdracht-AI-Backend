@@ -1,9 +1,9 @@
 """Portfolio: werken uploaden en ophalen.
 
-Gegevens in SQLite (app.util.litesqldb, tabel works), afbeeldingen op schijf:
+Gegevens in Postgres (app.util.store, tabel works), afbeeldingen op schijf:
     <PORTFOLIO_DIR>/<user_id>/images/<id>.<ext>
-Elke route werkt alleen met de werken van de huidige gebruiker (app.util.users.current_user), ook de
-afbeeldingen: die komen uit de map van die gebruiker.
+Elke route werkt alleen met de werken van de ingelogde gebruiker (app.util.users.current_user), ook de
+afbeeldingen: die komen uit de map van die gebruiker (token mag daar ook als ?token=, voor <img>).
 """
 import os
 import re
@@ -15,21 +15,21 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, UploadFile
 from fastapi.responses import FileResponse
 
-from app.util import litesqldb
-from app.util.users import current_user
+from app.util import store
+from app.util.users import current_user, image_user
 
 PORTFOLIO_DIR = FilePath(os.getenv("PORTFOLIO_DIR", "data/portfolio"))
 MAX_IMAGE_SIZE = 12 * 1024 * 1024
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
-User = Annotated[str, Depends(current_user)]
+User = Annotated[int, Depends(current_user)]
 
 
-def user_dir(user_id: str) -> FilePath:
+def user_dir(user_id: int) -> FilePath:
     # De user-ID wordt een mapnaam: nooit iets dat uit de map kan stappen.
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", user_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(user_id)):
         raise ValueError(f"ongeldige user-ID voor een map: {user_id!r}")
-    return PORTFOLIO_DIR / user_id
+    return PORTFOLIO_DIR / str(user_id)
 
 
 def image_extension(data: bytes) -> str | None:
@@ -49,11 +49,11 @@ def image_extension(data: bytes) -> str | None:
 
 @router.get("")
 def list_works(user_id: User):
-    return litesqldb.list_works(user_id)
+    return store.list_works(user_id)
 
 
 @router.get("/images/{name}")
-def get_image(user_id: User, name: Annotated[str, Path(pattern=r"^[0-9a-f]{32}\.(jpg|png|gif|webp|avif)$")]):
+def get_image(user_id: Annotated[int, Depends(image_user)], name: Annotated[str, Path(pattern=r"^[0-9a-f]{32}\.(jpg|png|gif|webp|avif)$")]):
     path = user_dir(user_id) / "images" / name
     if not path.is_file():
         raise HTTPException(404)
@@ -62,7 +62,7 @@ def get_image(user_id: User, name: Annotated[str, Path(pattern=r"^[0-9a-f]{32}\.
 
 @router.delete("/{work_id}", status_code=204)
 def remove_work(user_id: User, work_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]):
-    image = litesqldb.delete_work(user_id, work_id)
+    image = store.delete_work(user_id, work_id)
     if image is None:
         raise HTTPException(404, "Dit werk bestaat niet meer.")
     # Rij eerst weg: list_works toont nooit een werk zonder afbeelding.
@@ -99,5 +99,5 @@ async def add_work(
         "image": f"/api/portfolio/images/{work_id}.{extension}",
     }
     # Rij als laatste schrijven: list_works ziet nooit een werk zonder afbeelding.
-    litesqldb.add_work(user_id, work)
+    store.add_work(user_id, work)
     return work

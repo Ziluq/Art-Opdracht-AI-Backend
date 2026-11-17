@@ -2,12 +2,12 @@
 
 import asyncio
 
-from app.util import litesqldb
+from app.util import store
 from app.util.inference import imagegen, ollama, toolkit
 
 
 async def services():
-    """Checkt alle hosts en slaat het op (litesqldb.services() geeft de laatste check terug).
+    """Checkt alle hosts en slaat het op (store.services() geeft de laatste check terug).
 
     Bv. {"http://10.0.0.5": {"imagegen": True, "ollama": True, "toolkit": False}}.
     """
@@ -17,5 +17,5 @@ async def services():
         return imagegen.HOSTS[n], dict(zip(("imagegen", "ollama", "toolkit"), up))
 
     result = dict(await asyncio.gather(*(one(n) for n in imagegen.NODES)))
-    litesqldb.save_services(result)
+    store.save_services(result)
     return result

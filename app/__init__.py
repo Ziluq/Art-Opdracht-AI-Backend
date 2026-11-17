@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from psycopg import OperationalError
 
 from app.routes import ai, auth, portfolio
-from app.util import scheduler
+from app.util import scheduler, store
 from app.util.Database import Database
 
 
@@ -16,6 +16,7 @@ async def lifespan(app: FastAPI):
     database = Database()
     database.initialize()
     database.initialize_mfa()
+    store.initialize()  # na de users-tabel: de andere tabellen verwijzen ernaar
     app.state.database = database
 
     worker = asyncio.create_task(scheduler.run())

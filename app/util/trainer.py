@@ -1,7 +1,7 @@
 """LoRA-training van een portfolio, als taak in de wachtrij (app.util.scheduler roept run_training aan).
 
 De node is bezet van het uploaden van de dataset tot de LoRA in de backend staat. De stand (job_id, voortgang)
-staat in de taak in SQLite, dus na een herstart van de backend volgt de scheduler een lopende training gewoon verder.
+staat in de taak in Postgres, dus na een herstart van de backend volgt de scheduler een lopende training gewoon verder.
 """
 
 import asyncio
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from app.util import litesqldb
+from app.util import store
 from app.util.inference import toolkit
 
 log = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ async def _finish(task, node):
     """Training klaar: LoRA ophalen, opslaan, en de job en dataset op de node opruimen. Geeft de LoRA-id."""
     p = task["payload"]
     res = await toolkit.download_lora(node, p["job_id"])
-    lora_id = litesqldb.add_lora(task["user_id"], p["name"], **res, dataset_id=",".join(p["work_ids"]))
+    lora_id = store.add_lora(task["user_id"], p["name"], **res, dataset_id=",".join(p["work_ids"]))
     for cleanup in (toolkit.delete_job(node, p["job_id"]), toolkit.delete_dataset(node, p["dataset"])):
         try:
             await cleanup
@@ -69,7 +69,7 @@ async def run_training(task, node):
     """Voert een train-taak uit tot de LoRA binnen is. Geeft het resultaat voor de taak."""
     if not task["payload"].get("job_id"):
         task["payload"] = await _start(task, node)
-        litesqldb.update_task(task["id"], payload=task["payload"])
+        store.update_task(task["id"], payload=task["payload"])
     job_id = task["payload"]["job_id"]
     while True:
         try:
@@ -84,5 +84,5 @@ async def run_training(task, node):
                 return {"lora_id": await _finish(task, node)}
             if j["status"] in ("error", "stopped"):
                 raise TaskFailed(j.get("info") or "De training is gestopt.")
-            litesqldb.update_task(task["id"], progress=min(j["progress"], 1.0), info=j.get("info"))
+            store.update_task(task["id"], progress=min(j["progress"], 1.0), info=j.get("info"))
         await asyncio.sleep(POLL_SECONDS)

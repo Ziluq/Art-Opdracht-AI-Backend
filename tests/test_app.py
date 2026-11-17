@@ -15,6 +15,7 @@ class MergedAppTest(unittest.TestCase):
         database = Mock()
         with (
             patch("app.Database", return_value=database),
+            patch("app.store.initialize") as store_init,
             patch("app.scheduler.run", new=AsyncMock()) as worker,
             TestClient(app) as client,
         ):
@@ -32,5 +33,6 @@ class MergedAppTest(unittest.TestCase):
                 self.assertIn(path, paths)
             database.initialize.assert_called_once()
             database.initialize_mfa.assert_called_once()
+            store_init.assert_called_once()
             self.assertIs(app.state.database, database)
         worker.assert_awaited_once()

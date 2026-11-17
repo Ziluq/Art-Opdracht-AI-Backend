@@ -1,3 +1,4 @@
+import { imageUrl } from '../services/auth.js'
 import { useEffect, useRef, useState } from 'react'
 import { PageHeading, TaskProgress } from '../components.jsx'
 import {
@@ -57,7 +58,7 @@ function NewLora({ works, loading, defaultName, onStarted }) {
               <li key={work.id}>
                 <button type="button" className="pick" aria-pressed={on} disabled={!usable} onClick={() => toggle(work.id)}
                   title={usable ? undefined : 'GIF en AVIF kunnen niet mee in een training'}>
-                  <img src={work.image} alt="" />
+                  <img src={imageUrl(work.image)} alt="" />
                   <span className="pick-mark" aria-hidden="true">{on ? '✓' : ''}</span>
                   <span className="pick-title">{work.title}</span>
                 </button>

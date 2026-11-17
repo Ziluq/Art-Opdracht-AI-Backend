@@ -22,11 +22,18 @@ FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-trai
 | `DELETE /api/generations/<id>` | Gemaakt beeld verwijderen |
 | `POST /api/chat` | Vraag aan de sparringpartner: `{"messages", "work_ids"?}` (max. 2 referentiewerken). Geeft een taak; het antwoord staat in `result.reply` |
 
-De gegevens van een werk staan in SQLite (tabel `works`), de afbeelding in
-`PORTFOLIO_DIR/<user_id>/images/<id>.<ext>`. Elke route ziet alleen de werken van de
-huidige gebruiker uit `app/util/users.py` (`current_user`). De bestaande portfolio- en AI-routes gebruiken nog de placeholder `testuser`.
-De account- en 2FA-routes zijn toegevoegd, maar de frontend en `current_user` zijn
-nog niet aan de accountsessies gekoppeld.
+Alle `/api`-routes vragen een sessietoken: `Authorization: Bearer <token>` uit `POST /auth/login`
+(1 uur geldig). Zonder geldig token geeft de route `401`. Alleen `GET /api/portfolio/images/<bestand>`
+accepteert het token ook als `?token=`, omdat een `<img>` geen header kan sturen.
+
+Alles staat in één PostgreSQL-database: accounts (`users`, `auth_sessions`) en de tabellen uit
+`app/util/store.py` (`works`, `loras`, `tasks`, `generations`, `node_services`). Elke rij met een
+`user_id` verwijst naar `users.id`. De afbeelding van een werk staat in
+`PORTFOLIO_DIR/<user_id>/images/<id>.<ext>`. Elke route ziet alleen de gegevens van de ingelogde
+gebruiker (`current_user` in `app/util/users.py`).
+
+`DELETE /auth/me` verwijdert het account met al zijn rijen (`ON DELETE CASCADE`), zijn map in
+`PORTFOLIO_DIR`, en LoRA-bestanden die geen ander account nog gebruikt.
 ### De GPU-wachtrij
 
 Alles wat een GPU nodig heeft (een LoRA trainen, een beeld maken, een chatvraag) wordt een taak in de tabel
@@ -35,7 +42,7 @@ tegelijk**: op volgorde van aanvragen, over alle gebruikers heen, naar de eerste
 service draait (`nodes.services()`, elke 60 s). Vóór elke taak gaat de GPU leeg voor de andere services. Een beeld
 dat je tijdens een training aanvraagt, wacht dus tot de training klaar is.
 
-De stand staat in SQLite. Na een herstart volgt de scheduler een lopende training gewoon verder; een beeld of
+De stand staat in Postgres. Na een herstart volgt de scheduler een lopende training gewoon verder; een beeld of
 chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één worker (Docker doet dat al).
 
 - **Trainen** (`app/util/trainer.py`): de gekozen werken gaan met een caption (triggerwoord, titel, beschrijving,
@@ -68,24 +75,26 @@ Vul daarna `.env` in:
 | `TOOLKIT_AUTH` | `AI_TOOLKIT_AUTH` van ai-toolkit |
 | `LORA_DIR` | Map waar LoRA's als `<sha256>.safetensors` staan (standaard `data/loras`) |
 | `PORTFOLIO_DIR` | Map voor de afbeeldingen van portfolio-uploads (standaard `data/portfolio`) |
-| `DB_PATH` | SQLite-database (standaard `data/app.db`) |
+| `POSTGRES_PASSWORD` | Wachtwoord van de Postgres-container (geen `@ : /`, het staat ook in een URL) |
+| `DATABASE_URL` | Postgres voor een backend buiten Docker, bv. `postgresql://art_ai:<wachtwoord>@127.0.0.1:5432/art_ai` |
+| `MFA_ENCRYPTION_KEY` | Fernet-sleutel voor 2FA-geheimen; eenmalig maken, daarna niet meer wijzigen |
 
 ## Folders
 
 /app voor de applicatie (`app/__init__.py` maakt de FastAPI-app)
 /app/util voor dingen zoals de database handler en de api handler
 /app/util/inference voor de clients van de GPU-nodes
-/app/util/litesqldb.py: lichte SQLite-opslag voor portfolio-werken, LoRA's (tabel uit de
-inference-docs), services per host (`nodes.services()` schrijft die weg) en trainingsjobs.
-Alles wat van iemand is heeft een `user_id`; `get_lora` en `delete_lora` vragen die mee,
-zodat niemand andermans LoRA kan gebruiken.
-Staat los van de permanente `db.py` uit een andere branch; later samenvoegen.
+/app/util/Database.py: accounts, sessies en 2FA in Postgres.
+/app/util/store.py: portfolio-werken, LoRA's, de takenwachtrij, gemaakte beelden en services per host,
+in dezelfde Postgres-database. Alles wat van iemand is heeft een `user_id`; functies die één rij lezen
+of verwijderen vragen die mee, zodat niemand bij andermans gegevens kan.
+/app/util/users.py: `current_user` haalt de gebruiker uit het Bearer-token.
 /app/routes voor alle routes met de front end.
 /FrontEnd voor de ArtLab-frontend (React + Vite, eigen Dockerfile, zie `FrontEnd/README.md`).
 
 ## Docker
 
-Backend en frontend draaien elk in een eigen container:
+Postgres, backend en frontend draaien elk in een eigen container:
 
 ```bash
 cp .env.example .env   # invullen
@@ -95,7 +104,14 @@ docker compose up --build
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8000/docs
 
-`data/` wordt als volume gemount, niet in de image gebakken.
+`data/` wordt als volume gemount, niet in de image gebakken. De database staat in het Docker-volume
+`pgdata` en is vanaf deze machine bereikbaar op `127.0.0.1:5432` (voor een backend of tests buiten
+Docker). Compose zet zelf `DATABASE_URL` naar de `db`-container; die uit `.env` geldt alleen buiten Docker.
+
+Alleen Postgres starten, backend lokaal draaien: `docker compose up -d db`.
+
+De frontend toont eerst een inlogscherm (inloggen of account maken). Tweestapsverificatie aanzetten
+kan nu via http://localhost:8000/docs (`/auth/2fa/setup` en `/auth/2fa/confirm`).
 
 ## GPU-nodes
 
@@ -153,15 +169,15 @@ Backend en frontend samen starten (zonder Docker): `python run.py`.
 De authenticatieroutes draaien in dezelfde app als de portfolio- en AI-routes.
 Start met `uvicorn app:app --reload` of via `python run.py`.
 `main:app` blijft als compatibele verwijzing beschikbaar.
-Accounts en sessies staan in PostgreSQL; portfolio en wachtrij blijven in SQLite.
+Accounts, sessies, portfolio en wachtrij staan samen in PostgreSQL.
 De invoermodellen staan in `app/schemas/auth.py`.
 
 ## Accounts testen in Swagger
 
-Start PostgreSQL in Docker en zet `DATABASE_URL` in `.env` in deze backendmap.
+Start PostgreSQL met `docker compose up -d db` en zet `DATABASE_URL` in `.env` in deze backendmap.
 De bestaande URL met `postgresql+psycopg://` wordt ondersteund. Bij het starten
-worden ontbrekende tabellen `users` en `auth_sessions` aangemaakt; bestaande
-gebruikers blijven behouden. De databaselogica staat in `app/util/Database.py`.
+worden ontbrekende tabellen aangemaakt (`users` en `auth_sessions`, daarna die uit `app/util/store.py`);
+bestaande gegevens blijven behouden. De databaselogica staat in `app/util/Database.py`.
 
 1. Start via **Schoolproject: FastAPI** in VS Code (F5), of met het commando hierboven.
 2. Open http://127.0.0.1:8000/docs.
@@ -170,7 +186,8 @@ gebruikers blijven behouden. De databaselogica staat in `app/util/Database.py`.
 4. Gebruik `POST /auth/login` met dezelfde gegevens en kopieer `access_token`.
 5. Klik bovenaan op **Authorize**, plak alleen het token en bevestig.
 6. `GET /auth/me` toont je eigen account. `DELETE /auth/me` verwijdert je eigen
-   account en alle bijbehorende sessies. Deze verwijdering is definitief.
+   account met alle sessies, werken, LoRA's, taken en beelden. Deze verwijdering is definitief.
+7. Met hetzelfde token werken nu ook alle `/api`-routes.
 
 Gebruikersnamen zijn uniek en hoofdlettergevoelig, bevatten 3–50 letters,
 cijfers, punten, underscores of streepjes. Wachtwoorden bevatten 8–128 tekens
@@ -187,7 +204,11 @@ python -m unittest discover -s tests -v
 
 De test gebruikt de database uit `.env`, maakt twee fictieve accounts aan en
 ruimt die op. Hij controleert registreren, dubbele namen, verkeerd wachtwoord,
-tokenverval en dat een account alleen zichzelf kan verwijderen.
+tokenverval en dat een account alleen zichzelf kan verwijderen. `tests/test_store.py` controleert
+dat werken, taken en LoRA's bij het ingelogde account horen, dat `/api` zonder token `401` geeft,
+en dat een verwijderd account al zijn rijen meeneemt.
+
+Let op: `.gitignore` negeert `tests/`; voeg een nieuw testbestand toe met `git add -f`.
 
 ## Tweestapsverificatie met je telefoon
 
