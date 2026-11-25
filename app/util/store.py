@@ -1,5 +1,5 @@
 """Opslag in PostgreSQL (dezelfde database als de accounts) voor portfolio-werken, LoRA's, services per host,
-de takenwachtrij voor de GPU-nodes en gegenereerde beelden.
+de takenwachtrij voor de GPU-nodes, gegenereerde beelden en de gesprekken met de sparringpartner.
 
 Elke functie opent een eigen verbinding, dus veilig vanuit FastAPI's threadpool en de scheduler.
 Alles wat van iemand is heeft een user_id (users.id uit de auth), en functies die één rij lezen of verwijderen
@@ -44,6 +44,19 @@ CREATE TABLE IF NOT EXISTS generations (
     seed BIGINT NOT NULL, base_model TEXT NOT NULL, lora_id BIGINT, lora_name TEXT NOT NULL,
     lora_sha256 TEXT NOT NULL, image TEXT NOT NULL, date TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS conversations (
+    -- Gesprek met de sparringpartner. messages = Ollama-berichten plus attachments/meta voor de UI.
+    id TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL,
+    lora_id BIGINT REFERENCES loras(id) ON DELETE SET NULL, messages JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL
+);
+-- analysis: palet en beeldbeschrijving van de sparringpartner, één keer per werk gemaakt
+ALTER TABLE works ADD COLUMN IF NOT EXISTS analysis JSONB;
+-- 0 = zonder LoRA. Beelden uit een gesprek verdwijnen met het gesprek.
+ALTER TABLE generations ADD COLUMN IF NOT EXISTS lora_scale DOUBLE PRECISION NOT NULL DEFAULT 1;
+ALTER TABLE generations ADD COLUMN IF NOT EXISTS
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS conversations_user ON conversations (user_id, updated_at);
 CREATE INDEX IF NOT EXISTS works_user ON works (user_id, date);
 CREATE INDEX IF NOT EXISTS loras_user ON loras (user_id);
 CREATE INDEX IF NOT EXISTS loras_sha ON loras (sha256);
@@ -99,9 +112,14 @@ def add_work(user_id, work):
 
 def list_works(user_id):
     return _all(
-        "SELECT id, title, medium, description, tags, date, image FROM works WHERE user_id = %s ORDER BY date DESC",
+        "SELECT id, title, medium, description, tags, date, image, analysis FROM works WHERE user_id = %s"
+        " ORDER BY date DESC",
         user_id,
     )
+
+
+def set_work_analysis(user_id, work_id, analysis):
+    _run("UPDATE works SET analysis = %s WHERE id = %s AND user_id = %s", Jsonb(analysis), work_id, user_id)
 
 
 def delete_work(user_id, work_id):
@@ -245,27 +263,69 @@ def prune_tasks():
     _run("DELETE FROM tasks WHERE status = 'done' AND finished_at < %s", _now() - timedelta(days=KEEP_DONE_DAYS))
 
 
-# --- gegenereerde beelden
+# --- gegenereerde beelden (gemaakt door de sparringpartner, in een gesprek)
 
 
 def add_generation(user_id, g):
     _run(
-        "INSERT INTO generations (id, user_id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, image, date)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "INSERT INTO generations (id, user_id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, lora_scale,"
+        " conversation_id, image, date) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         g["id"], user_id, g["prompt"], g["seed"], g["base_model"], g["lora_id"], g["lora_name"], g["lora_sha256"],
-        g["image"], g["date"],
+        g["lora_scale"], g["conversation_id"], g["image"], g["date"],
     )
 
 
-def list_generations(user_id):
+# --- gesprekken met de sparringpartner
+
+
+def add_conversation(user_id, id, lora_id):
+    now = _now()
+    _run(
+        "INSERT INTO conversations (id, user_id, title, lora_id, messages, created_at, updated_at)"
+        " VALUES (%s, %s, '', %s, %s, %s, %s)",
+        id, user_id, lora_id, Jsonb([]), now, now,
+    )
+
+
+def list_conversations(user_id):
     return _all(
-        "SELECT id, prompt, seed, base_model, lora_id, lora_name, lora_sha256, image, date FROM generations"
-        " WHERE user_id = %s ORDER BY date DESC",
+        "SELECT id, title, lora_id, created_at, updated_at FROM conversations WHERE user_id = %s"
+        " ORDER BY updated_at DESC",
         user_id,
     )
 
 
-def delete_generation(user_id, id):
-    """Verwijdert het beeld. Geeft de image-URL terug, of None als het niet (meer) bestaat."""
-    _, row = _run("DELETE FROM generations WHERE id = %s AND user_id = %s RETURNING image", id, user_id)
-    return row["image"] if row else None
+def get_conversation(user_id, id):
+    """Het gesprek met berichten als het van deze gebruiker is, anders None."""
+    rows = _all("SELECT * FROM conversations WHERE id = %s AND user_id = %s", id, user_id)
+    return rows[0] if rows else None
+
+
+def add_messages(user_id, id, messages, title=None):
+    """Berichten achteraan toevoegen. title: alleen gezet als het gesprek nog geen titel heeft."""
+    _run(
+        "UPDATE conversations SET messages = messages || %s, updated_at = %s,"
+        " title = CASE WHEN title = '' THEN COALESCE(%s, '') ELSE title END WHERE id = %s AND user_id = %s",
+        Jsonb(messages), _now(), title, id, user_id,
+    )
+
+
+def chat_busy(id):
+    """True als er voor dit gesprek al een antwoord in de wachtrij staat of gemaakt wordt."""
+    return bool(_all(
+        "SELECT 1 FROM tasks WHERE kind = 'chat' AND status IN ('queued', 'running')"
+        " AND payload->>'conversation_id' = %s",
+        id,
+    ))
+
+
+def delete_conversation(user_id, id):
+    """Verwijdert het gesprek met zijn beelden (cascade). Geeft de image-URL's terug voor de bestanden, of None."""
+    with _db() as conn:
+        images = [r["image"] for r in conn.execute(
+            "SELECT image FROM generations WHERE conversation_id = %s AND user_id = %s", (id, user_id)
+        ).fetchall()]
+        row = conn.execute(
+            "DELETE FROM conversations WHERE id = %s AND user_id = %s RETURNING id", (id, user_id)
+        ).fetchone()
+        return images if row else None

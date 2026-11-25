@@ -1,0 +1,293 @@
+"""De sparringpartner: één taalmodel dat het portfolio van de student als spiegel gebruikt.
+
+Een chattaak uit de wachtrij (app.util.scheduler) draait `run`: het model krijgt het gesprek en drie tools
+(analyseren, beelden maken, beelden tonen), roept die zelf aan, en zijn antwoord komt met de bijlagen in
+conversations.messages. De student ziet de bijlagen als beelden naast elkaar.
+
+Eén GPU per node: vóór een beeld gaat het taalmodel van de GPU, vóór de volgende vraag het beeldmodel.
+Opgeslagen bericht = Ollama-bericht (role, content, tool_calls, tool_name) plus `attachments` en `meta` voor de UI.
+"""
+
+import asyncio
+import base64
+import io
+import json
+import logging
+import os
+import secrets
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+from PIL import Image
+
+from app.util import store, trainer
+from app.util.inference import imagegen, ollama
+from app.util.trainer import TaskFailed
+
+log = logging.getLogger(__name__)
+
+CHAT_MODEL = os.environ.get("CHAT_MODEL", "qwen3-vl:8b")  # moet tools kunnen aanroepen en beelden zien
+OPTIONS = {"num_ctx": 16384}  # de analyse van 30 werken past niet in Ollama's standaard 4096 tokens
+MAX_ROUNDS = 5  # zo vaak mag het model per vraag tools aanroepen
+MAX_WORKS = 30
+MAX_SHOWN = 6
+MAX_SCALE = 2.0
+RETRY_SECONDS = 10  # de beeldserver kan tot 4, maar daarboven 2 wordt het ruis
+
+SYSTEM = """Je bent de sparringpartner van een kunststudent van Fontys Kunst & Design. Je bent een spiegel: je laat
+zien wat er steeds terugkomt in het eigen werk van de student en je stelt daar vragen over. Je geeft geen oordeel
+(niet mooi of lelijk, niet goed of fout) en je maakt geen kant-en-klaar eindresultaat.
+
+Regels:
+- Antwoord in het Nederlands, in hoogstens vier zinnen, en eindig met één open vraag.
+- Noem werken bij hun titel. Noem nooit id's, toolnamen of andere technische details aan de student.
+- Roep elke tool hoogstens één keer per vraag aan met dezelfde argumenten.
+- Onderbouw elke observatie met bewijs: laat werk uit het portfolio zien (toon_beelden) of maak beelden
+  (genereer_beelden). Zeg niets over het werk zonder dat bewijs.
+- Roep analyseer_portfolio aan voordat je iets over patronen zegt, en noem alleen wat in die analyse staat.
+- Wees uitdagend maar veilig: breng wat je ziet als observatie ("ik zie vaak ..."), nooit als kritiek.
+- Wijst de student een observatie af ("dat herken ik niet"), dan heeft de student daar recht op. Herhaal of
+  verdedig je observatie niet en zeg niet dat het toch in het werk zit. Erken het kort en vraag wat de student
+  zelf ziet, of wat hij met die keuze bedoelde.
+- Brengt de student een idee of thema in, verken het samen: maak beelden in een paar richtingen en vraag welke
+  context bij het idee hoort.
+
+Werkvormen:
+- Patronen benoemen: analyseer_portfolio, daarna toon_beelden met de werken waarin het patroon zit.
+- Stijl uitvergroten: genereer_beelden met sterktes [1.5] of [2], zodat gewoontes overdreven zichtbaar worden.
+- Met en zonder LoRA: genereer_beelden met sterktes [0, 1], dus dezelfde prompt en seed.
+- Ruimte laten zien: genereer_beelden met een prompt over iets wat níet in het portfolio zit.
+- Idee onderzoeken: genereer_beelden voor een paar varianten van het idee.
+Schrijf de prompt voor genereer_beelden in het Engels."""
+
+# De knop "Dat herken ik niet" (SP-04). Een 8B-model verdedigt zich anders vaak; een instructie vlak voor het
+# antwoord volgt het wel. Alleen voor deze beurt, niet opgeslagen.
+REJECT = "Dat herken ik niet"
+REJECT_HINT = (
+    "De student herkent je laatste observatie niet. Dat mag. Herhaal of verdedig je observatie niet en roep geen "
+    "tools aan. Erken het in één zin en stel één open vraag over wat de student zelf in het werk ziet of bedoelde."
+)
+
+NO_LORA = "\n\nDeze student heeft voor dit gesprek geen LoRA gekozen: genereer_beelden kan alleen met sterkte 0."
+
+DESCRIBE = (
+    "Beschrijf dit kunstwerk feitelijk en zonder oordeel, in het Nederlands. Geef JSON met de sleutels kleur, "
+    "textuur, onderwerp en compositie, elk één korte zin."
+)
+
+TOOLS = [
+    {"type": "function", "function": {
+        "name": "analyseer_portfolio",
+        "description": "Analyseert de werken waarop de LoRA van de student getraind is (zonder LoRA: het hele "
+                       "portfolio). Geeft per werk id, titel, kleurpalet, kleur, textuur, onderwerp en compositie.",
+        "parameters": {"type": "object", "properties": {}},
+    }},
+    {"type": "function", "function": {
+        "name": "genereer_beelden",
+        "description": "Maakt één beeld per LoRA-sterkte, met dezelfde prompt en seed, en zet ze naast elkaar in "
+                       "het gesprek. Sterkte 0 = zonder LoRA, 1 = de stijl van de student, 1.5 tot 2 = uitvergroot.",
+        "parameters": {"type": "object", "required": ["prompt", "sterktes"], "properties": {
+            "prompt": {"type": "string", "description": "Engelse beschrijving van het beeld"},
+            "sterktes": {"type": "array", "items": {"type": "number"},
+                         "description": "1 tot 4 sterktes tussen 0 en 2, bijvoorbeeld [0, 1]"},
+        }},
+    }},
+    {"type": "function", "function": {
+        "name": "toon_beelden",
+        "description": "Zet werken uit het portfolio naast elkaar in het gesprek, als bewijs bij een observatie.",
+        "parameters": {"type": "object", "required": ["werk_ids"], "properties": {
+            "werk_ids": {"type": "array", "items": {"type": "string"},
+                         "description": f"1 tot {MAX_SHOWN} id's uit analyseer_portfolio"},
+        }},
+    }},
+]
+
+
+class ToolError(Exception):
+    """Verkeerde aanroep door het model. De melding gaat terug naar het model, zodat het zich kan verbeteren."""
+
+
+def palette(path, colors=5):
+    """De meest gebruikte kleuren als [{"kleur": "#rrggbb", "aandeel": 0.4}, ...], grootste eerst."""
+    with Image.open(path) as img:
+        small = img.convert("RGB")
+    small.thumbnail((128, 128))
+    q = small.quantize(colors)
+    rgb, counts = q.getpalette(), sorted(q.getcolors(), reverse=True)
+    total = sum(c for c, _ in counts)
+    return [{"kleur": "#%02x%02x%02x" % tuple(rgb[i * 3:i * 3 + 3]), "aandeel": round(c / total, 2)} for c, i in counts]
+
+
+def _jpeg_b64(path, size=512):
+    with Image.open(path) as img:
+        img = img.convert("RGB")
+    img.thumbnail((size, size))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _for_model(m):
+    """Alleen wat Ollama kent: attachments en meta zijn voor de UI."""
+    return {k: m[k] for k in ("role", "content", "tool_calls", "tool_name") if k in m}
+
+
+class _Turn:
+    """Eén vraag van de student: het gesprek, de LoRA en welk model er nu op de GPU staat."""
+
+    def __init__(self, task, node, conv):
+        self.user_id, self.node, self.conv = task["user_id"], node, conv
+        self.image_dir = Path(task["payload"]["image_dir"])
+        self.lora = store.get_lora(self.user_id, conv["lora_id"]) if conv["lora_id"] else None
+        self.works = store.list_works(self.user_id)
+        self.on_gpu = None
+        self.done = set()  # tool-aanroepen in deze beurt: het model herhaalt zich soms
+
+    async def gpu(self, want):
+        if self.on_gpu != want:
+            await (ollama.unload if want == "image" else imagegen.unload)(self.node)
+            self.on_gpu = want
+
+    async def ask(self, messages, **extra):
+        await self.gpu("llm")
+        for attempt in (1, 2):
+            try:
+                return await ollama.chat(self.node, CHAT_MODEL, messages, think=False, options=OPTIONS, **extra)
+            except httpx.HTTPStatusError as e:
+                # Vlak na een training is de GPU soms nog niet vrij en kan Ollama het model niet laden (500).
+                if e.response.status_code < 500 or attempt == 2:
+                    raise
+                log.warning("Ollama %s: %s, nog een keer", e.response.status_code, e.response.text[:300])
+                await asyncio.sleep(RETRY_SECONDS)
+
+    # --- de tools: geven (tekst voor het model, bijlagen, meta voor de UI)
+
+    async def analyseer_portfolio(self):
+        ids = set(self.lora["dataset_id"].split(",")) if self.lora and self.lora["dataset_id"] else set()
+        works = [w for w in self.works if w["id"] in ids] or self.works
+        if not works:
+            raise ToolError("het portfolio is leeg: vraag de student eerst werk toe te voegen")
+        result = []
+        for w in works[:MAX_WORKS]:
+            analysis = w["analysis"]
+            if analysis is None:
+                analysis = await self._analyse(w)
+                store.set_work_analysis(self.user_id, w["id"], analysis)
+            result.append({"id": w["id"], "titel": w["title"], "medium": w["medium"], "tags": w["tags"],
+                           "beschrijving_student": w["description"], **analysis})
+        content = json.dumps(result, ensure_ascii=False)
+        return content, [], {"werken": [w["titel"] for w in result], "lora": self.lora and self.lora["name"]}
+
+    async def _analyse(self, work):
+        path = self.image_dir / work["image"].rsplit("/", 1)[1]
+        try:
+            colors, image = palette(path), _jpeg_b64(path)
+        except OSError:  # bestand weg of een formaat dat Pillow niet leest
+            log.warning("werk %s niet te analyseren", work["id"])
+            return {"fout": "beeld niet te lezen"}
+        msg = await self.ask([{"role": "user", "content": DESCRIBE, "images": [image]}], format="json")
+        try:
+            described = json.loads(msg["content"])
+        except ValueError:
+            described = {"beschrijving": msg["content"].strip()}
+        return {"palet": colors, **(described if isinstance(described, dict) else {"beschrijving": described})}
+
+    async def genereer_beelden(self, prompt, sterktes):
+        prompt = str(prompt).strip()[:500]
+        scales = list(dict.fromkeys(round(float(s), 2) for s in sterktes))
+        if not prompt:
+            raise ToolError("de prompt is leeg")
+        if not 1 <= len(scales) <= 4 or not all(0 <= s <= MAX_SCALE for s in scales):
+            raise ToolError(f"sterktes: 1 tot 4 verschillende getallen tussen 0 en {MAX_SCALE:g}")
+        lora = self.lora
+        if lora is None and any(scales):
+            raise ToolError("er is geen LoRA gekozen, alleen sterkte 0 kan")
+        await self.gpu("image")
+        seed = secrets.randbelow(2**31)
+        model = lora["base_model"] if lora else trainer.BASE_MODEL
+        text = f"{lora['trigger_word']} {prompt}" if lora else prompt  # met en zonder LoRA: precies dezelfde prompt
+        self.image_dir.mkdir(parents=True, exist_ok=True)
+        attachments = []
+        for s in scales:
+            loras = [(lora["sha256"], s)] if s else []
+            [png, *_] = await imagegen.generate(self.node, model, text, loras=loras, seed=seed, **trainer.GENERATE)
+            gen_id = uuid.uuid4().hex
+            (self.image_dir / f"{gen_id}.png").write_bytes(png)
+            image = f"/api/portfolio/images/{gen_id}.png"
+            store.add_generation(self.user_id, {
+                "id": gen_id, "prompt": prompt, "seed": seed, "base_model": model,
+                "lora_id": lora and lora["id"], "lora_name": lora["name"] if lora else "",
+                "lora_sha256": lora["sha256"] if lora else "", "lora_scale": s, "conversation_id": self.conv["id"],
+                "image": image, "date": datetime.now(timezone.utc).isoformat(),
+            })
+            label = f"LoRA {s:g}".replace(".", ",") if s else "Zonder LoRA"
+            attachments.append({"kind": "generation", "id": gen_id, "image": image, "label": label})
+        content = f"{len(scales)} beeld(en) gemaakt met seed {seed}, sterktes {scales}. De student ziet ze naast elkaar."
+        meta = {"prompt": prompt, "seed": seed, "sterktes": scales, "basismodel": model,
+                "lora": lora and lora["name"]}
+        return content, attachments, meta
+
+    async def toon_beelden(self, werk_ids):
+        works = {w["id"]: w for w in self.works}
+        chosen = [works[i] for i in dict.fromkeys(map(str, werk_ids)) if i in works][:MAX_SHOWN]
+        if not chosen:
+            raise ToolError("geen van deze id's staat in het portfolio, gebruik id's uit analyseer_portfolio")
+        attachments = [{"kind": "work", "id": w["id"], "image": w["image"], "label": w["title"]} for w in chosen]
+        titles = [w["title"] for w in chosen]
+        return "Getoond: " + ", ".join(titles), attachments, {"werken": titles}
+
+    async def call(self, call):
+        fn = call.get("function") or {}
+        name, args = fn.get("name"), fn.get("arguments") or {}
+        try:
+            if isinstance(args, str):
+                args = json.loads(args)
+            if name not in {t["function"]["name"] for t in TOOLS}:
+                raise ToolError(f"onbekende tool {name!r}")
+            key = json.dumps([name, args], sort_keys=True)
+            if key in self.done:
+                raise ToolError("dit heb je al gedaan, de student ziet het al: geef nu je antwoord")
+            self.done.add(key)
+            content, attachments, meta = await getattr(self, name)(**args)
+        except (ToolError, TypeError, ValueError) as e:  # verkeerde argumenten van het model
+            log.info("tool %s: %s", name, e)
+            content, attachments, meta = f"Fout: {e}", [], {}
+        return {"role": "tool", "tool_name": name, "content": content, "attachments": attachments,
+                "meta": {"tool": name, **meta}}
+
+
+async def run(task, node):
+    """Beantwoordt de laatste vraag in het gesprek. Bewaart alle nieuwe berichten in één keer aan het eind.
+
+    ponytail: na een herstart midden in een beurt begint de beurt opnieuw; beelden die al gemaakt waren blijven
+    los in generations staan (ze gaan wel mee als het gesprek verwijderd wordt).
+    """
+    conv = store.get_conversation(task["user_id"], task["payload"]["conversation_id"])
+    if conv is None:
+        raise TaskFailed("Dit gesprek bestaat niet meer.")
+    turn = _Turn(task, node, conv)
+    system = SYSTEM + ("" if turn.lora else NO_LORA)
+    history = [{"role": "system", "content": system}, *map(_for_model, conv["messages"])]
+    if conv["messages"] and conv["messages"][-1]["content"].startswith(REJECT):
+        history.append({"role": "system", "content": REJECT_HINT})
+    new = []
+    for _ in range(MAX_ROUNDS):
+        reply = await turn.ask(history, tools=TOOLS)
+        msg = {"role": "assistant", "content": (reply.get("content") or "").strip()}
+        if reply.get("tool_calls"):
+            msg["tool_calls"] = reply["tool_calls"]
+        history.append(msg)
+        new.append(msg)
+        if "tool_calls" not in msg:
+            break
+        for call in msg["tool_calls"]:
+            result = await turn.call(call)
+            history.append(_for_model(result))
+            new.append(result)
+    else:  # nog steeds tools aan het aanroepen: nu een antwoord zonder tools
+        reply = await turn.ask(history)
+        new.append({"role": "assistant", "content": (reply.get("content") or "").strip()})
+    store.add_messages(task["user_id"], conv["id"], new)
+    return {"conversation_id": conv["id"]}

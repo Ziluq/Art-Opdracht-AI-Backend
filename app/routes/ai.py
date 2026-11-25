@@ -1,13 +1,13 @@
-"""LoRA's trainen op je portfolio, er nieuwe beelden mee maken, en chatten over je werk.
+"""LoRA's trainen op je portfolio en erover sparren met de sparringpartner (app.util.sparring).
 
-Alles wat een GPU nodig heeft gaat als taak in één wachtrij (app.util.scheduler): POST /api/trainings,
-POST /api/generations en POST /api/chat geven meteen een taak terug, GET /api/tasks toont de stand.
-Een klaar beeld staat met de metadata (prompt, seed, basismodel, LoRA-versie) in GET /api/generations.
+Alles wat een GPU nodig heeft gaat als taak in één wachtrij (app.util.scheduler): POST /api/trainings en
+POST /api/conversations/<id>/messages geven meteen een taak terug, GET /api/tasks toont de stand.
+Het antwoord van de sparringpartner, met de beelden die hij liet zien of maakte, staat daarna in het gesprek.
 """
 
 import logging
-import secrets
-from typing import Annotated, Literal
+import uuid
+from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
@@ -23,8 +23,9 @@ router = APIRouter(prefix="/api", tags=["ai"])
 User = Annotated[int, Depends(current_user)]
 TRAINABLE = ("jpg", "png", "webp")  # ai-toolkit leest geen gif of avif
 MIN_WORKS, MAX_WORKS = trainer.MIN_WORKS, 30
-PUBLIC = ("name", "work_ids", "lora_id", "prompt", "seed")  # de rest van de payload is intern (paden, berichten)
+PUBLIC = ("name", "work_ids", "conversation_id")  # de rest van de payload is intern (paden, berichten)
 WorkId = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+HexId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 
 def _image_path(user_id, url):
@@ -129,63 +130,71 @@ async def drop_lora_file(sha):
         log.warning("LoRA %s niet van alle nodes verwijderd", sha)
 
 
-# --- gegenereerde beelden
+# --- gesprekken met de sparringpartner (alleen voor de student zelf)
 
 
-class GenerateIn(BaseModel):
-    lora_id: int
-    prompt: str = Field(min_length=1, max_length=500)
-    seed: int | None = Field(default=None, ge=0, lt=2**31)
+class ConversationIn(BaseModel):
+    lora_id: int | None = None
 
 
-@router.get("/generations")
-def list_generations(user_id: User):
-    return store.list_generations(user_id)
-
-
-@router.post("/generations", status_code=202)
-def generate(user_id: User, body: GenerateIn):
-    if store.get_lora(user_id, body.lora_id) is None:
-        raise HTTPException(404, "Deze LoRA bestaat niet meer.")
-    seed = secrets.randbelow(2**31) if body.seed is None else body.seed  # nu kiezen: hoort bij de metadata
-    return _enqueue(user_id, "generate", {
-        "lora_id": body.lora_id, "prompt": body.prompt.strip(), "seed": seed,
-        "image_dir": str(user_dir(user_id) / "images"),
-    })
-
-
-@router.delete("/generations/{gen_id}", status_code=204)
-def remove_generation(user_id: User, gen_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]):
-    image = store.delete_generation(user_id, gen_id)
-    if image is None:
-        raise HTTPException(404, "Dit beeld bestaat niet meer.")
-    _image_path(user_id, image).unlink(missing_ok=True)
-
-
-# --- chat (creatieve sparringpartner)
-
-SYSTEM = (
-    "Je bent een creatieve sparringpartner voor een kunststudent van Fontys Kunst & Design. Antwoord in het "
-    "Nederlands, in hoogstens vier zinnen. Wees concreet: noem een keuze in kleur, vorm, materiaal of compositie die "
-    "de student kan uitproberen. Stel als het past één vervolgvraag. Geen opsommingen en geen complimenten vooraf."
-)
-
-
-class Message(BaseModel):
-    role: Literal["user", "assistant"]
+class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
 
-class ChatIn(BaseModel):
-    messages: list[Message] = Field(min_length=1, max_length=20)
-    work_ids: list[WorkId] = Field(default=[], max_length=2)
+def _conversation(user_id, conv_id):
+    conv = store.get_conversation(user_id, conv_id)
+    if conv is None:
+        raise HTTPException(404, "Dit gesprek bestaat niet meer.")
+    return conv
 
 
-@router.post("/chat", status_code=202)
-def chat(user_id: User, body: ChatIn):
-    system = SYSTEM
-    for w in _works(user_id, body.work_ids):
-        details = ". ".join(p for p in (w["medium"], w["description"], "Thema's: " + ", ".join(w["tags"]) if w["tags"] else "") if p)
-        system += f"\nWerk uit het portfolio: \"{w['title']}\"" + (f". {details}" if details else "")
-    messages = [{"role": "system", "content": system}, *(m.model_dump() for m in body.messages)]
-    return _enqueue(user_id, "chat", {"messages": messages})
+@router.get("/conversations")
+def list_conversations(user_id: User):
+    return store.list_conversations(user_id)
+
+
+@router.post("/conversations", status_code=201)
+def create_conversation(user_id: User, body: ConversationIn):
+    if body.lora_id is not None and store.get_lora(user_id, body.lora_id) is None:
+        raise HTTPException(404, "Deze LoRA bestaat niet meer.")
+    conv_id = uuid.uuid4().hex
+    store.add_conversation(user_id, conv_id, body.lora_id)
+    return store.get_conversation(user_id, conv_id)
+
+
+@router.get("/conversations/{conv_id}")
+def get_conversation(user_id: User, conv_id: HexId):
+    return _conversation(user_id, conv_id)
+
+
+@router.post("/conversations/{conv_id}/messages", status_code=202)
+def send_message(user_id: User, conv_id: HexId, body: MessageIn):
+    _conversation(user_id, conv_id)
+    # shortcut: check en insert zijn twee stappen; twee klikken tegelijk kunnen allebei door. De frontend blokkeert.
+    if store.chat_busy(conv_id):
+        raise HTTPException(409, "Wacht even: je sparringpartner is nog met je vorige vraag bezig.")
+    content = body.content.strip()
+    if not content:
+        raise HTTPException(422, "Typ eerst een vraag.")
+    store.add_messages(user_id, conv_id, [{"role": "user", "content": content}], title=content[:60])
+    return _enqueue(user_id, "chat", {"conversation_id": conv_id, "image_dir": str(user_dir(user_id) / "images")})
+
+
+@router.post("/conversations/{conv_id}/retry", status_code=202)
+def retry_message(user_id: User, conv_id: HexId):
+    """Opnieuw antwoorden op de laatste vraag, bv. na een fout. Zonder de vraag dubbel in het gesprek te zetten."""
+    conv = _conversation(user_id, conv_id)
+    if store.chat_busy(conv_id):
+        raise HTTPException(409, "Wacht even: je sparringpartner is nog met je vorige vraag bezig.")
+    if not conv["messages"] or conv["messages"][-1]["role"] != "user":
+        raise HTTPException(409, "Er is geen vraag zonder antwoord.")
+    return _enqueue(user_id, "chat", {"conversation_id": conv_id, "image_dir": str(user_dir(user_id) / "images")})
+
+
+@router.delete("/conversations/{conv_id}", status_code=204)
+def remove_conversation(user_id: User, conv_id: HexId):
+    images = store.delete_conversation(user_id, conv_id)
+    if images is None:
+        raise HTTPException(404, "Dit gesprek bestaat niet meer.")
+    for image in images:  # rijen zijn al weg (cascade), nu de bestanden
+        _image_path(user_id, image).unlink(missing_ok=True)

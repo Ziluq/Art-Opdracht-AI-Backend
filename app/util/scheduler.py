@@ -11,56 +11,22 @@ database niet genoeg om dubbel werk te voorkomen; dan een echte lock.
 import asyncio
 import logging
 import time
-import uuid
-from datetime import datetime, timezone
-from pathlib import Path
 
 import httpx
 
-from app.util import store, trainer
-from app.util.inference import imagegen, nodes, ollama
+from app.util import sparring, store, trainer
+from app.util.inference import imagegen, nodes
 from app.util.trainer import TaskFailed
 
 log = logging.getLogger(__name__)
 
-SERVICE = {"generate": "imagegen", "chat": "ollama", "train": "toolkit"}
-CHAT_MODEL = "qwen3:8b"  # op de node: ollama pull qwen3:8b
+# Welke services een taak op de node nodig heeft. Chat: het taalmodel én de beeldserver (de tools maken beelden).
+SERVICE = {"chat": ("ollama", "imagegen"), "train": ("toolkit",)}
+RUN = {"chat": sparring.run, "train": trainer.run_training}
 TICK_SECONDS = 2
 SERVICES_SECONDS = 60  # zo vaak kijken welke services op welke node draaien
 
 _running = set()  # asyncio-taken bewaren, anders kan de garbage collector ze opruimen
-
-
-async def _generate(task, node):
-    p = task["payload"]
-    lora = store.get_lora(task["user_id"], p["lora_id"])
-    if lora is None:
-        raise TaskFailed("Deze LoRA bestaat niet meer.")
-    await ollama.unload(node)
-    model, sha = lora["base_model"], lora["sha256"]
-    [png, *_] = await imagegen.generate(
-        node, model, f"{lora['trigger_word']} {p['prompt']}", loras=[(sha, 1.0)], seed=p["seed"], **trainer.GENERATE
-    )
-    gen_id = uuid.uuid4().hex
-    folder = Path(p["image_dir"])
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{gen_id}.png").write_bytes(png)
-    gen = {
-        "id": gen_id, "prompt": p["prompt"], "seed": p["seed"], "base_model": model, "lora_id": lora["id"],
-        "lora_name": lora["name"], "lora_sha256": sha, "image": f"/api/portfolio/images/{gen_id}.png",
-        "date": datetime.now(timezone.utc).isoformat(),
-    }
-    store.add_generation(task["user_id"], gen)
-    return {"generation": gen}
-
-
-async def _chat(task, node):
-    await imagegen.unload(node)
-    reply = await ollama.chat(node, CHAT_MODEL, task["payload"]["messages"], think=False)
-    return {"reply": reply.strip()}
-
-
-RUN = {"generate": _generate, "chat": _chat, "train": trainer.run_training}
 
 
 def _message(task, e):
@@ -68,13 +34,14 @@ def _message(task, e):
     if isinstance(e, TaskFailed):
         return str(e)
     if isinstance(e, imagegen.InferenceError) and e.code == "gpu_out_of_memory":
-        return "Het beeld past niet in het geheugen van de GPU."
+        return "Het beeld past niet in het geheugen van de GPU. Probeer het opnieuw."
     if isinstance(e, httpx.HTTPStatusError) and task["kind"] == "chat" and e.response.status_code == 404:
-        return "Het chatmodel staat nog niet op de GPU-server."
+        return "Het taalmodel staat nog niet op de GPU-server."
+    if isinstance(e, httpx.HTTPStatusError):
+        return "De GPU-server gaf een fout. Probeer het opnieuw."
     if isinstance(e, httpx.HTTPError):
         return "De GPU-server is niet bereikbaar. Probeer het later opnieuw."
-    return {"generate": "Het beeld kon niet worden gemaakt.", "chat": "Er kwam geen antwoord.",
-            "train": "De training is mislukt."}[task["kind"]] + " Probeer het opnieuw."
+    return {"chat": "Er kwam geen antwoord.", "train": "De training is mislukt."}[task["kind"]] + " Probeer het opnieuw."
 
 
 async def _execute(task, node):
@@ -93,7 +60,10 @@ def _spawn(task, node):
 
 
 def recover():
-    """Na een herstart: trainingen verder volgen, beelden en chat opnieuw in de wachtrij."""
+    """Na een herstart: trainingen verder volgen, chatvragen opnieuw in de wachtrij."""
+    for task in store.tasks("queued") + store.tasks("running"):
+        if task["kind"] not in RUN:  # bv. een oude beeldtaak uit AI Atelier
+            store.update_task(task["id"], status="error", error="Deze taak bestaat niet meer. Vraag het in de chat.")
     for task in store.tasks("running"):
         if task["kind"] != "train":
             store.update_task(task["id"], status="queued", host=None)
@@ -110,7 +80,7 @@ def tick(services):
     for host, up in services.items():
         if host in busy or host not in imagegen.HOSTS:
             continue
-        task = next((t for t in queued if up[SERVICE[t["kind"]]]), None)
+        task = next((t for t in queued if t["kind"] in SERVICE and all(up[s] for s in SERVICE[t["kind"]])), None)
         if task and store.claim_task(task["id"], host):
             queued.remove(task)
             _spawn({**task, "host": host}, imagegen.HOSTS.index(host))

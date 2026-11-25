@@ -1,6 +1,6 @@
 # ArtLab · Fontys Kunst & Design
 
-ArtLab is een lokale portfolio- en atelierdemo voor studenten. Het project gebruikt React, Vite en Tailwind CSS. De schermen en voorbeeldwerken komen uit het ArtLab-ontwerp in Figma. De blauwe introductie, horizontale navigatie en beeldgerichte galerij zijn geïnspireerd op Dustfolio.
+ArtLab is een portfolio met een AI-sparringpartner voor studenten. Het project gebruikt React, Vite en Tailwind CSS. De schermen en voorbeeldwerken komen uit het ArtLab-ontwerp in Figma. De blauwe introductie, horizontale navigatie en beeldgerichte galerij zijn geïnspireerd op Dustfolio.
 
 ## Lokaal starten
 
@@ -24,18 +24,22 @@ Open opnieuw **http://localhost:5173**. Stop de ontwikkelserver eerst als die no
 
 ## Demo in een paar minuten
 
-1. Kies **Werk toevoegen**, geef een titel en medium op en selecteer een lokale afbeelding. JPG, PNG, WebP, GIF en AVIF tot 12 MB worden ondersteund. Voeg optioneel een beschrijving en thema’s toe.
-2. Kies **Bewaar werk**. Het detail opent meteen. Ververs de pagina: je werk blijft staan.
-3. Kies **Bespreek met AI**. Je werk verschijnt als referentie. Vraag bijvoorbeeld “Hoe kan ik meer contrast toevoegen?” om een voorbeeldreactie te krijgen.
-4. Kies **Genereer kunstwerk**. ArtLab maakt lokaal een geometrische compositie met kleuren uit je referentiewerk. Je kunt een variant maken en het resultaat als PNG downloaden.
-5. Open **Inspiratie**. Filter bijvoorbeeld op **Fotografie**, zoek op titel of bewaar een kaart. **Start uitdaging** opent een gesprek over de materiaalopdracht.
+1. Log in en kies **Werk toevoegen**, of sleep afbeeldingen op het portfolio. Kies er gerust veel tegelijk;
+   een titel is niet nodig (de bestandsnaam wordt de titel). JPG, PNG, WebP, GIF en AVIF tot 12 MB.
+   Klik op een werk om het groot te bekijken; **Selecteer** om werken te verwijderen.
+2. Kies onder **Mijn LoRA’s** (onderaan het portfolio) 3 tot 30 werken en start een training (20–30 minuten).
+3. Kies **✦ Spar hierover** bij de LoRA, of open **Sparringpartner**. Begin met een werkvorm
+   (patronen, uitvergroten, met en zonder LoRA, ruimte, een idee) of typ zelf een vraag.
+4. De sparringpartner antwoordt met beelden uit je portfolio of beelden die hij maakt, naast elkaar.
+   **Hoe kwam dit tot stand?** toont prompt, seed en sterktes. **Dat herken ik niet** laat hem doorvragen.
 
-## Lokale gegevens en integratiepunten
+## Gegevens en integratiepunten
 
-- `src/services/portfolio.js` biedt `listWorks()` en `addWork(work)`. Die praten met de backend via `/api/portfolio` (Vite en nginx sturen `/api` door naar de backend op poort 8000). Een werk heeft `id`, `title`, `medium`, `date` (ISO), `description`, `tags` en `image` (een URL van de backend).
-- `src/services/atelier.js` bevat de asynchrone adapters `discussWork({ message, references })` → antwoordtekst en `generateArtwork({ references, variation })` → `{ image, title }`. Hier kan het team later een lokaal AI-model aansluiten. De huidige chat kiest voorbeeldreacties op basis van trefwoorden en titels. De generatie gebruikt Canvas en de kleuren uit geselecteerd werk.
-- Favoriete inspiratie wordt per browserprofiel in `localStorage` bewaard. Chat en het generatieresultaat blijven beschikbaar zolang het betreffende Atelier-scherm open is. Download het PNG-bestand als je het resultaat wilt bewaren.
-- Een kopie van de projectmap bevat de broncode. Toegevoegd werk staat op de backend, in `data/portfolio/`.
+- `src/services/portfolio.js` — `request()` (Bearer-token, uitloggen bij 401), `listWorks()`, `uploadWork(file)`, `deleteWork()`.
+- `src/services/ai.js` — wachtrij, trainingen, LoRA’s en gesprekken (`listConversations`, `getConversation`,
+  `createConversation`, `sendMessage`, `deleteConversation`). Een bericht wordt een `chat`-taak in de GPU-wachtrij;
+  `App.jsx` pollt `GET /api/tasks` en `pages/Sparring.jsx` laadt het gesprek opnieuw als de taak klaar is.
+- Alles staat op de backend (Postgres en `data/portfolio/`). Alleen het sessietoken staat in `localStorage`.
 
 ## Ontwerpreferenties
 

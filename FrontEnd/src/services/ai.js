@@ -1,4 +1,4 @@
-// Backend-aansluitpunt: LoRA’s trainen, beelden maken en chatten. Alles wat een GPU nodig heeft, wordt een
+// Backend-aansluitpunt: LoRA’s trainen en sparren met de sparringpartner. Alles wat een GPU nodig heeft, wordt een
 // taak in de wachtrij (POST geeft meteen een taak terug); de stand staat in GET /api/tasks.
 import { request } from './portfolio.js'
 
@@ -21,11 +21,14 @@ export const renameLora = (id, name) =>
 export const deleteLora = (id) =>
   request('/api/loras/' + id, { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')
 
-export const listGenerations = () => request('/api/generations')
-export const generate = ({ loraId, prompt, seed }) =>
-  request('/api/generations', send('POST', { lora_id: loraId, prompt, seed }), 'Het beeld kon niet in de wachtrij worden gezet. Probeer het opnieuw.')
-export const deleteGeneration = (id) =>
-  request('/api/generations/' + id, { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')
-
-export const askChat = ({ messages, workIds }) =>
-  request('/api/chat', send('POST', { messages, work_ids: workIds }), 'Je vraag kon niet worden verstuurd. Probeer het opnieuw.')
+// Gesprekken met de sparringpartner. Een bericht wordt een chattaak; het antwoord staat daarna in het gesprek.
+export const listConversations = () => request('/api/conversations')
+export const getConversation = (id) => request('/api/conversations/' + id)
+export const createConversation = (loraId) =>
+  request('/api/conversations', send('POST', { lora_id: loraId }), 'Het gesprek kon niet worden gestart. Probeer het opnieuw.')
+export const sendMessage = (id, content) =>
+  request('/api/conversations/' + id + '/messages', send('POST', { content }), 'Je bericht kon niet worden verstuurd. Probeer het opnieuw.')
+export const retryMessage = (id) =>
+  request('/api/conversations/' + id + '/retry', { method: 'POST' }, 'Opnieuw proberen is mislukt. Probeer het later opnieuw.')
+export const deleteConversation = (id) =>
+  request('/api/conversations/' + id, { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')

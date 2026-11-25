@@ -31,12 +31,13 @@ async def _get(node, path):
 
 
 async def chat(node, model, messages, **extra):
-    """messages: [{"role": "user", "content": "..."}]. extra gaat mee, bv. options={...} of format="json"."""
+    """messages: [{"role": "user", "content": "...", "images": [b64]?}]. extra gaat mee, bv. tools=[...],
+    think=False of format="json". Geeft het antwoordbericht: {"role", "content", "tool_calls"?}."""
     r = await client.post(
         _url(node, "/api/chat"), json={"model": model, "messages": messages, "stream": False, **extra}
     )
     r.raise_for_status()
-    return r.json()["message"]["content"]
+    return r.json()["message"]
 
 
 async def models(node):

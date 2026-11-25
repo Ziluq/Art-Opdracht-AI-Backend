@@ -3,39 +3,19 @@ import { PageHeading, TaskStatus, isActive } from './components.jsx'
 import { listWorks } from './services/portfolio.js'
 import { listTasks } from './services/ai.js'
 import Portfolio from './pages/Portfolio.jsx'
-import WorkDetail from './pages/WorkDetail.jsx'
-import Inspiration from './pages/Inspiration.jsx'
-import Atelier from './pages/Atelier.jsx'
-import Loras from './pages/Loras.jsx'
+import Sparring from './pages/Sparring.jsx'
 import Login from './pages/Login.jsx'
 import { getToken, logout, me } from './services/auth.js'
 
 const navigation = [
-  ['overzicht', 'Overzicht'],
   ['portfolio', 'Mijn portfolio'],
-  ['loras', 'Mijn LoRA’s'],
-  ['atelier', 'AI Atelier'],
-  ['inspiratie', 'Inspiratie'],
+  ['sparring', 'Sparringpartner'],
   ['instellingen', 'Instellingen'],
 ]
 const pageNames = Object.fromEntries(navigation)
-pageNames.werk = 'Werkdetail'
 
 function getRoute() {
   return window.location.hash.slice(1) || '/portfolio'
-}
-
-function Overview({ count }) {
-  return (
-    <section>
-      <PageHeading title="Welkom in ArtLab." subtitle="Jouw creatieve werkruimte bij Fontys Kunst & Design." />
-      <div className="overview-grid">
-        <a className="panel overview-card" href="#/portfolio"><span aria-hidden="true">▦</span><h2>Mijn portfolio</h2><p className="subtitle">{count} kunstwerken in jouw werkruimte</p></a>
-        <a className="panel overview-card" href="#/atelier"><span aria-hidden="true">✦</span><h2>AI Atelier</h2><p className="subtitle">Maak nieuw werk met een LoRA die je hebt getraind.</p></a>
-        <a className="panel overview-card" href="#/inspiratie"><span aria-hidden="true">◇</span><h2>Inspiratie</h2><p className="subtitle">Ontdek ideeën voor je volgende experiment.</p></a>
-      </div>
-    </section>
-  )
 }
 
 function Settings({ account }) {
@@ -46,7 +26,7 @@ function Settings({ account }) {
       </PageHeading>
       <article className="panel overview-card">
         <h2>Demomodus</h2>
-        <p className="subtitle">Je kunstwerken, LoRA’s en gemaakte beelden worden bewaard. Bewaarde inspiratie blijft in dit browserprofiel.</p>
+        <p className="subtitle">Je kunstwerken, LoRA’s en gesprekken worden bewaard. Alleen jij ziet ze, en je kunt alles verwijderen.</p>
       </article>
     </section>
   )
@@ -73,11 +53,10 @@ function Workspace({ account }) {
   const [storageError, setStorageError] = useState(false)
   const main = useRef(null)
   const previousRoute = useRef(route)
-  const [, page, id] = route.split('/')
+  const [, page] = route.split('/')
   const works = customWorks
-  const work = works.find((item) => item.id === id)
-  const active = page === 'werk' ? 'portfolio' : page
-  // De wachtrij voor de GPU: trainingen, beelden en chatvragen. Eén bron voor de statusbalk en alle pagina's.
+  const active = page
+  // De wachtrij voor de GPU: trainingen en vragen aan de sparringpartner. Eén bron voor de statusbalk en alle pagina's.
   const [tasks, setTasks] = useState([])
   const [finished, setFinished] = useState(() => new Set())
   const seenActive = useRef(new Set())
@@ -138,31 +117,23 @@ function Workspace({ account }) {
   function onAdd(work) {
     setCustomWorks((current) => [work, ...current.filter((item) => item.id !== work.id)])
     setStorageError(false)
-    window.location.hash = '/werk/' + work.id
-  }
-
-  function onSaveWork(work) {
-    setCustomWorks((current) => [work, ...current.filter((item) => item.id !== work.id)])
   }
 
   function onDelete(id) {
     setCustomWorks((current) => current.filter((item) => item.id !== id))
-    window.location.hash = '/portfolio'
   }
 
   let content
   switch (page) {
-    case 'overzicht': content = <Overview count={works.length} />; break
-    case 'portfolio': content = <Portfolio works={works} onAdd={onAdd} />; break
-    case 'werk': content = <WorkDetail work={work} loading={loading} onDelete={onDelete} />; break
-    case 'inspiratie': content = <Inspiration />; break
-    case 'loras': content = <Loras works={works} loading={loading} tasks={tasks} onTasksChange={refreshTasks} />; break
-    case 'atelier':
-      content = loading && id && id !== 'uitdaging' && id !== 'lora' && !work
-        ? <h1>Referentiewerk laden…</h1>
-        : <Atelier key={route} works={works} selected={work} challenge={id === 'uitdaging'}
-            loraId={id === 'lora' ? Number(route.split('/')[3]) : undefined} tasks={tasks} onTasksChange={refreshTasks} onSaveWork={onSaveWork} />
+    case 'portfolio': content = <Portfolio works={works} loading={loading} onAdd={onAdd} onDelete={onDelete} tasks={tasks} onTasksChange={refreshTasks} />; break
+    case 'sparring': {
+      // #/sparring/<gesprek>, of een nieuw gesprek met een LoRA (#/sparring/lora/<id>)
+      const [, , kind, value] = route.split('/')
+      content = <Sparring key={kind === 'lora' ? route : 'sparring'} works={works} tasks={tasks} onTasksChange={refreshTasks}
+        convId={kind === 'lora' ? undefined : kind}
+        presetLoraId={kind === 'lora' ? Number(value) : undefined} />
       break
+    }
     case 'instellingen': content = <Settings account={account} />; break
     default: content = <PageHeading title="Pagina niet gevonden" subtitle="Ga verder in je werkruimte."><a className="pill primary" href="#/portfolio">Terug naar portfolio</a></PageHeading>
   }
@@ -175,7 +146,7 @@ function Workspace({ account }) {
           <a className="brand" href="#/portfolio"><span aria-hidden="true">✳</span> ArtLab</a>
           <nav aria-label="Hoofdnavigatie">
             {navigation.map(([key, label]) => (
-              <a key={key} href={'#/' + key} aria-current={active === key ? (page === 'werk' ? 'location' : 'page') : undefined}>
+              <a key={key} href={'#/' + key} aria-current={active === key ? 'page' : undefined}>
                 {label}
               </a>
             ))}
