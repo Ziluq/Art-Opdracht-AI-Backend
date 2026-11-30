@@ -10,11 +10,12 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.util import sparring, store
+from app.util import sparring, store, trainer
 from main import app
 
 PASSWORD = "Test-wachtwoord-123!"
 MODELS = ["qwen3-vl:2b", "qwen3-vl:2b-instruct"]
+IMAGES = sorted({trainer.BASE_MODEL, "eigen/beeldmodel"})
 
 
 class ConversationsTest(unittest.TestCase):
@@ -22,6 +23,7 @@ class ConversationsTest(unittest.TestCase):
         with (
             patch("app.scheduler.run", new=AsyncMock()),
             patch("app.routes.ai._chat_models", new=AsyncMock(return_value=MODELS)),
+            patch("app.routes.ai._image_models", new=AsyncMock(return_value=IMAGES)),
             TestClient(app) as client,
         ):
             headers = []
@@ -61,7 +63,9 @@ class ConversationsTest(unittest.TestCase):
                 # Modelkeuze: standaard, kiezen, alleen geschikte modellen, per account, terug naar standaard.
                 start = client.get("/api/settings", headers=a).json()
                 self.assertEqual(start, {"chat_model": None, "default_chat_model": sparring.CHAT_MODEL,
-                                         "chat_models": MODELS})
+                                         "chat_models": MODELS, "image_model": None,
+                                         "default_image_model": trainer.BASE_MODEL, "image_models": IMAGES,
+                                         "trainable_image_models": list(trainer.TRAIN)})
                 saved = client.put("/api/settings", headers=a, json={"chat_model": "qwen3-vl:2b-instruct"})
                 self.assertEqual(saved.json()["chat_model"], "qwen3-vl:2b-instruct")
                 self.assertEqual(client.get("/api/settings", headers=a).json()["chat_model"], "qwen3-vl:2b-instruct")
@@ -70,6 +74,29 @@ class ConversationsTest(unittest.TestCase):
                 self.assertEqual(bad.status_code, 422)
                 self.assertEqual(client.get("/api/settings", headers=a).json()["chat_model"], "qwen3-vl:2b-instruct")
                 self.assertIsNone(client.put("/api/settings", headers=a, json={"chat_model": ""}).json()["chat_model"])
+
+                # Beeldmodel: kiezen laat het taalmodel staan, alleen uit de lijst, per account.
+                client.put("/api/settings", headers=a, json={"chat_model": "qwen3-vl:2b"})
+                saved = client.put("/api/settings", headers=a, json={"image_model": "eigen/beeldmodel"}).json()
+                self.assertEqual((saved["image_model"], saved["chat_model"]), ("eigen/beeldmodel", "qwen3-vl:2b"))
+                self.assertIsNone(client.get("/api/settings", headers=b).json()["image_model"])
+                self.assertEqual(client.put("/api/settings", headers=a, json={"image_model": "niet/hier"}).status_code, 422)
+                self.assertEqual(client.get("/api/settings", headers=a).json()["image_model"], "eigen/beeldmodel")
+
+                # Model toevoegen: een taak in de wachtrij; wat er al is of al komt geeft 409, rare namen 422.
+                added = client.post("/api/settings/chat-models", headers=a, json={"name": "nieuw-model"})
+                self.assertEqual(added.status_code, 202)
+                self.assertEqual((added.json()["kind"], added.json()["payload"]), ("chat_model", {"name": "nieuw-model:latest"}))
+                self.assertEqual(client.post("/api/settings/chat-models", headers=b, json={"name": "nieuw-model:latest"}).status_code, 409)
+                self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "qwen3-vl:2b"}).status_code, 409)
+                self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "x; rm -rf /"}).status_code, 422)
+                self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "evil.host/a/b:1"}).status_code, 422)
+                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "eigen/beeldmodel"}).status_code, 409)
+                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "zonder-eigenaar"}).status_code, 422)
+                img = client.post("/api/settings/image-models", headers=b, json={"name": "nog/een-model"})
+                self.assertEqual((img.status_code, img.json()["kind"]), (202, "image_model"))
+                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "nog/een-model"}).status_code, 409)
+                self.assertEqual(client.post("/api/settings/image-models", json={"name": "a/b"}).status_code, 401)
                 self.assertEqual(client.get("/api/settings").status_code, 401)
             finally:
                 for h in headers:

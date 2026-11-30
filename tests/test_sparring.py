@@ -31,11 +31,11 @@ def not_found():
 class Fake:
     """Het model geeft achter elkaar deze antwoorden; elke chat-aanroep wordt bewaard."""
 
-    def __init__(self, replies, lora=LORA, chat_model=None, messages=None):
+    def __init__(self, replies, lora=LORA, chat_model=None, messages=None, works=WORKS, image_model=None):
         self.replies, self.chats, self.saved = list(replies), [], []
         self.conv = {"id": "c" * 32, "lora_id": lora and lora["id"],
                      "messages": messages or [{"role": "user", "content": "Wat zie je?"}]}
-        self.lora, self.chat_model = lora, chat_model
+        self.lora, self.chat_model, self.works, self.image_model = lora, chat_model, works, image_model
 
     async def chat(self, node, model, messages, **extra):
         self.chats.append({"model": model, "messages": [dict(m) for m in messages], **extra})
@@ -55,8 +55,9 @@ class Fake:
             patch.object(sparring.imagegen, "generate", self.generate),
             patch.object(sparring.store, "get_conversation", return_value=self.conv),
             patch.object(sparring.store, "get_lora", return_value=self.lora),
-            patch.object(sparring.store, "list_works", return_value=WORKS),
+            patch.object(sparring.store, "list_works", return_value=self.works),
             patch.object(sparring.store, "chat_model", return_value=self.chat_model),
+            patch.object(sparring.store, "image_model", return_value=self.image_model),
             patch.object(sparring.store, "add_generation"),
             patch.object(sparring.store, "set_work_analysis"),
             patch.object(sparring.store, "add_messages", side_effect=lambda u, c, new: self.saved.extend(new)),
@@ -101,14 +102,23 @@ class SparringTest(unittest.TestCase):
         self.assertTrue(results[1].startswith("Fout: sterktes"), results[1])
 
     def test_zonder_lora_het_beeldmodel_uit_de_instellingen_en_geen_lora_sterkte(self):
-        fake = Fake([tools(call("genereer_beelden", prompt="a sea", sterktes=[1])),
-                     tools(call("genereer_beelden", prompt="a sea", sterktes=[0])), answer()], lora=None)
+        # Zonder LoRA bestaat alleen sterkte 0: een andere sterkte wordt 0 in plaats van een fout. Met die fout gaf
+        # het model het op en kreeg de student geen beeld.
+        fake = Fake([tools(call("genereer_beelden", prompt="a sea", sterktes=[1, 2])), answer()], lora=None)
         saved = fake.run()
-        self.assertEqual(saved[1]["content"], "Fout: er is geen LoRA gekozen, alleen sterkte 0 kan")
+        self.assertEqual(saved[1]["meta"]["sterktes"], [0.0])
         [only] = fake.generate.await_args_list
+        self.assertEqual(only.kwargs["loras"], [])
         self.assertEqual(only.args[1], trainer.BASE_MODEL)
         self.assertEqual(only.args[2], "a sea")
         self.assertIn(sparring.NO_LORA.strip(), fake.chats[0]["messages"][0]["content"])
+
+    def test_het_beeldmodel_van_de_student_alleen_zonder_lora(self):
+        for lora, expected in ((None, "eigen/beeldmodel"), (LORA, LORA["base_model"])):
+            fake = Fake([tools(call("genereer_beelden", prompt="a sea", sterktes=[0])), answer()], lora=lora,
+                        image_model="eigen/beeldmodel")
+            fake.run()
+            self.assertEqual(fake.generate.await_args.args[1], expected)
 
     def test_het_taalmodel_van_de_student(self):
         fake = Fake([answer()], chat_model="klein:1b")
@@ -132,6 +142,30 @@ class SparringTest(unittest.TestCase):
         fake.run()
         last = fake.chats[0]["messages"][-1]
         self.assertEqual(last, {"role": "system", "content": sparring.REJECT_HINT})
+
+    def test_leeg_portfolio_staat_in_de_systeemprompt(self):
+        # Zonder werk verzon het model "je werkt vaak met donkere kleuren" op een simpele "Hoi". Als extra bericht
+        # achteraan maakte het model geen beelden meer (0/10 gemeten), dus het feit staat in de systeemprompt.
+        fake = Fake([answer()], lora=None, messages=[{"role": "user", "content": "Hoi"}], works=[])
+        fake.run()
+        sent = fake.chats[0]["messages"]
+        self.assertIn(sparring.EMPTY_PORTFOLIO.strip(), sent[0]["content"])
+        self.assertEqual(sent[-1], {"role": "user", "content": "Hoi"})
+        met_werk = Fake([answer()], messages=[{"role": "user", "content": "Hoi"}])
+        met_werk.run()
+        self.assertNotIn(sparring.EMPTY_PORTFOLIO.strip(), met_werk.chats[0]["messages"][0]["content"])
+
+    def test_tool_als_tekst_wordt_een_eerlijk_antwoord(self):
+        # Gezien: "Genereer_beelden met prompt: 'a cat', sterkte [0]. Wat vind je van deze afbeelding?" zonder beeld.
+        nep = answer('Genereer_beelden met prompt: "a cat", sterkte [0]. Wat vind je van deze afbeelding?')
+        fake = Fake([nep], lora=None, works=[])
+        self.assertEqual(fake.run(), [{"role": "assistant", "content": sparring.TOOL_FAILED}])
+        self.assertEqual(fake.generate.await_count, 0)
+
+    def test_een_aanbod_om_beelden_te_maken_blijft_staan(self):
+        # Valse alarm gezien: "Laat me weten wat je wilt, dan maak ik beelden voor je." werd "Dat lukte me nu niet".
+        tekst = "Laat me weten wat je wilt verkennen, dan maak ik beelden voor je."
+        self.assertEqual(Fake([answer(tekst)], lora=None, works=[]).run()[-1]["content"], tekst)
 
     def test_dezelfde_tool_twee_keer_wordt_geweigerd(self):
         show = call("toon_beelden", werk_ids=["w1"])

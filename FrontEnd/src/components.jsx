@@ -6,7 +6,7 @@ export function PageHeading({ title, subtitle, children }) {
     <header className="page-heading flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1>{title}</h1>
-        <p className="subtitle">{subtitle}</p>
+        {subtitle && <p className="subtitle">{subtitle}</p>}
       </div>
       {children}
     </header>
@@ -46,6 +46,16 @@ export function WorkCard({ work, selected, onClick }) {
   )
 }
 
+// Extra uitleg om open te klappen. Eén stijl voor de hele app (.disclosure in styles.css).
+export function Disclosure({ summary, className = '', children }) {
+  return (
+    <details className={'disclosure ' + className}>
+      <summary>{summary}</summary>
+      <div className="disclosure-body">{children}</div>
+    </details>
+  )
+}
+
 export const isActive = (task) => task.status === 'queued' || task.status === 'running'
 
 const place = (task) => 'In de wachtrij · plek ' + (task.queue_position + 1)
@@ -54,8 +64,8 @@ export function taskState(task) {
   if (task.status === 'done') return 'Klaar'
   if (task.status === 'error') return 'Mislukt'
   if (task.status === 'queued') return place(task)
-  if (task.kind !== 'train') return 'Bezig…'
   if (task.progress > 0) return Math.round(task.progress * 100) + '%'
+  if (task.kind !== 'train') return 'Bezig…'
   // Vóór de eerste stap: model downloaden (alleen de eerste keer), laden en quantizen. ai-toolkit zegt wat hij doet.
   return 'Voorbereiden' + (task.info ? ' · ' + task.info : '…')
 }
@@ -80,8 +90,8 @@ export function TaskStatus({ tasks, finished, onDismiss }) {
     <div className="training-bar" role="status" aria-live="polite">
       <div className="training-bar-inner">
         {trainings.map((task) => (
-          <a key={task.id} className="training-pill" href="#/portfolio">
-            <span aria-hidden="true">✦</span><strong>{task.payload.name}</strong><TaskProgress task={task} />
+          <a key={task.id} className="training-pill" href="#/portfolio/loras">
+            <strong>{task.payload.name}</strong><TaskProgress task={task} />
           </a>
         ))}
         {done.map((task) => task.status === 'done' ? (
@@ -89,7 +99,7 @@ export function TaskStatus({ tasks, finished, onDismiss }) {
             <span aria-hidden="true">✓</span><strong>{task.payload.name}</strong> is klaar · Spar erover
           </a>
         ) : (
-          <a key={task.id} className="training-pill failed" href="#/portfolio" onClick={() => onDismiss(task.id)}>
+          <a key={task.id} className="training-pill failed" href="#/portfolio/loras" onClick={() => onDismiss(task.id)}>
             <span aria-hidden="true">!</span><strong>{task.payload.name}</strong> is mislukt · Bekijk
           </a>
         ))}

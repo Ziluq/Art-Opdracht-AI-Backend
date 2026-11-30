@@ -1,6 +1,6 @@
 import { imageUrl } from '../services/auth.js'
 import { useEffect, useRef, useState } from 'react'
-import { TaskProgress } from '../components.jsx'
+import { Disclosure, TaskProgress } from '../components.jsx'
 import {
   cancelTask, deleteLora, listLoras, maxWorks, minWorks, renameLora, startTraining, trainableImage,
 } from '../services/ai.js'
@@ -48,7 +48,6 @@ function NewLora({ works, loading, defaultName, onStarted }) {
   return (
     <form className="panel style-panel" aria-labelledby="new-lora" onSubmit={start}>
       <h2 id="new-lora">Nieuwe LoRA trainen</h2>
-      <p className="subtitle">Klik op een werk om het mee te nemen of eruit te laten.</p>
       {works.length ? (
         <ul className="pick-grid">
           {works.map((work) => {
@@ -72,17 +71,15 @@ function NewLora({ works, loading, defaultName, onStarted }) {
           <input value={name ?? defaultName} maxLength="60" onChange={(event) => setName(event.target.value)} />
         </label>
       </div>
-      <p className={'subtitle mt-3' + (enough ? '' : ' warn')} aria-live="polite">
+      <p className={'subtitle tabular mt-3' + (enough ? '' : ' warn')} aria-live="polite">
         {chosen.length} van {works.length} werken gaan mee. Kies er {minWorks} tot {maxWorks}.
         {trainable.length < works.length && ' GIF en AVIF kunnen niet mee.'}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-        <p className="subtitle">Een training duurt ongeveer 20 tot 30 minuten. Vragen aan je sparringpartner wachten zolang.</p>
-        <button className="pill primary" disabled={starting || !enough || !finalName}>
-          {starting ? 'Training starten…' : '✦ Start training'}
-        </button>
-      </div>
+      <button className="pill mt-4" disabled={starting || !enough || !finalName}
+        title="Duurt ongeveer 20 tot 30 minuten. Vragen aan je sparringpartner wachten zolang.">
+        {starting ? 'Training starten…' : 'Start training'}
+      </button>
     </form>
   )
 }
@@ -135,7 +132,7 @@ function LoraRow({ lora, onChange }) {
           </button>
           <button type="button" className="pill" disabled={busy} autoFocus onClick={() => setConfirming(false)}>LoRA houden</button>
         </> : <>
-          <a className="pill primary" href={'#/sparring/lora/' + lora.id}>✦ Spar hierover</a>
+          <a className="pill" href={'#/sparring/lora/' + lora.id}>Spar hierover</a>
           {!editing && <button type="button" className="pill" onClick={() => setEditing(true)}>Hernoem</button>}
           <button type="button" className="text-link" onClick={() => setConfirming(true)}>Verwijder</button>
         </>}
@@ -181,14 +178,19 @@ export default function Loras({ works, loading, tasks, onTasksChange }) {
 
   useEffect(refresh, [completed])  // een training klaar = een nieuwe LoRA
 
+  // Zonder werk valt er niets te trainen: dan alleen tonen als er nog LoRA's of trainingen van vroeger zijn.
+  if (!works.length && !loading && !loras?.length && !open.length) return null
+
   return (
     <section className="lora-section" id="loras" aria-labelledby="loras-heading">
       <div className="gallery-heading">
         <h2 id="loras-heading">Mijn LoRA’s</h2>
-        <p className="subtitle">Een LoRA leert wat er steeds terugkomt in de werken die je kiest. Je sparringpartner gebruikt hem als spiegel.</p>
+        <Disclosure summary="Wat is een LoRA?" className="mt-2">
+          <p>Een LoRA leert wat er steeds terugkomt in de werken die je kiest. Je sparringpartner gebruikt hem als spiegel.</p>
+        </Disclosure>
       </div>
       <div className="styles-grid">
-        <NewLora works={works} loading={loading} defaultName={'LoRA ' + ((loras?.length ?? 0) + open.length + 1)} onStarted={onTasksChange} />
+        {(works.length > 0 || loading) && <NewLora works={works} loading={loading} defaultName={'LoRA ' + ((loras?.length ?? 0) + open.length + 1)} onStarted={onTasksChange} />}
         <div className="grid content-start gap-5">
           {open.length > 0 && (
             <section className="panel style-panel" aria-labelledby="trainings">

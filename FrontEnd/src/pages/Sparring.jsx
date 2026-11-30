@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { PageHeading, isActive } from '../components.jsx'
+import { Disclosure, isActive } from '../components.jsx'
 import { imageUrl } from '../services/auth.js'
 import {
   cancelTask, createConversation, deleteConversation, getConversation, listConversations, listLoras, retryMessage,
@@ -30,7 +30,7 @@ function Explanation({ meta }) {
       </dl>
     )
   }
-  return <p className="subtitle">Gekozen uit je eigen portfolio, als bewijs bij wat je sparringpartner ziet.</p>
+  return <p>Gekozen uit je eigen portfolio, als bewijs bij wat je sparringpartner ziet.</p>
 }
 
 // Een tool-bericht: beelden naast elkaar, met uitleg hoe ze tot stand kwamen.
@@ -38,15 +38,13 @@ function ToolResult({ message }) {
   const meta = message.meta ?? {}
   if (meta.tool === 'analyseer_portfolio') {
     return (
-      <details className="tool-note">
-        <summary>✦ Bekeek {meta.werken.length} {meta.werken.length === 1 ? 'werk' : 'werken'}: kleur, textuur, onderwerp en compositie</summary>
-        <p className="subtitle">{meta.lora ? 'De werken waarop je LoRA “' + meta.lora + '” getraind is: ' : 'Je portfolio: '}{meta.werken.join(', ')}.</p>
-      </details>
+      <Disclosure className="tool-note" summary={'Bekeek ' + meta.werken.length + (meta.werken.length === 1 ? ' werk' : ' werken')}>
+        <p>Op kleur, textuur, onderwerp en compositie. {meta.lora ? 'De werken waarop je LoRA “' + meta.lora + '” getraind is: ' : 'Je portfolio: '}{meta.werken.join(', ')}.</p>
+      </Disclosure>
     )
   }
-  if (!message.attachments?.length) return null  // een foute aanroep van het model: niet voor de student
   return (
-    <figure className="evidence">
+    <figure className="bubble rich evidence">
       <ul className="evidence-grid">
         {message.attachments.map((item) => (
           <li key={item.id}>
@@ -58,42 +56,57 @@ function ToolResult({ message }) {
         ))}
       </ul>
       <figcaption>
-        <details>
-          <summary className="text-link">Hoe kwam dit tot stand?</summary>
-          <Explanation meta={meta} />
-        </details>
+        <Disclosure summary="Hoe kwam dit tot stand?"><Explanation meta={meta} /></Disclosure>
       </figcaption>
     </figure>
   )
 }
 
-function Mirror({ lora, works }) {
-  const ids = new Set(lora?.dataset_id?.split(',') ?? [])
-  const trained = works.filter((work) => ids.has(work.id))
+// Wat de student ziet: tekst zonder tool-aanroep, de analyse, en tool-berichten met beelden (een foute aanroep niet).
+const shown = (message) => message.role === 'tool'
+  ? message.meta?.tool === 'analyseer_portfolio' || message.attachments?.length > 0
+  : Boolean(message.content) && !message.tool_calls
+
+const side = (message) => message.role === 'user' ? 'user' : 'assistant'
+
+// Eén rij in het gesprek. cont: zelfde afzender als de rij erboven, dus geen tweede avatar.
+function Row({ from = 'assistant', cont, wide, children }) {
   return (
-    <aside className="panel mirror" aria-labelledby="mirror-title">
-      <h2 id="mirror-title">Waar kijkt je sparringpartner naar?</h2>
-      <p className="subtitle">
-        {lora
-          ? 'Je LoRA “' + lora.name + '” heeft geleerd wat er steeds terugkomt in deze werken. Daarmee houdt je sparringpartner je een spiegel voor.'
-          : 'Zonder LoRA kijkt je sparringpartner naar je hele portfolio en maakt hij beelden zonder jouw stijl.'}
-      </p>
-      {trained.length > 0 && (
-        <ul className="mirror-grid">
-          {trained.map((work) => <li key={work.id}><img src={imageUrl(work.image)} alt={work.title} title={work.title} /></li>)}
-        </ul>
-      )}
-      <details className="mt-3">
-        <summary className="text-link">Hoe komt hij tot een observatie?</summary>
-        <p className="subtitle mt-2">
-          Een taalmodel dat lokaal op de GPU-server draait bekijkt je werk: kleur, textuur, onderwerp en compositie.
-          Elke observatie laat het zien met je eigen werk of met beelden die het maakt met dezelfde prompt en seed.
-          Het geeft geen oordeel: jij bepaalt wat klopt. Alleen jij ziet je gesprekken.
-        </p>
-      </details>
-    </aside>
+    <div className={'chat-row ' + from + (cont ? ' cont' : '') + (wide ? ' wide' : '')}>
+      {from === 'assistant' && <span className="chat-avatar" aria-hidden="true">✳</span>}
+      <div className="chat-row-body">{children}</div>
+    </div>
   )
 }
+
+// Een paar thumbnails; past het niet, dan is het laatste vakje "+N".
+function Thumbs({ works, max = 4 }) {
+  if (!works.length) return null
+  const more = works.length > max ? works.length - max + 1 : 0
+  return (
+    <span className="partner-thumbs">
+      {works.slice(0, more ? max - 1 : max).map((work) => <img key={work.id} src={imageUrl(work.image)} alt="" />)}
+      {more > 0 && <span className="thumbs-more">+{more}</span>}
+    </span>
+  )
+}
+
+function Partner({ name, detail, works, chosen, disabled, onChoose }) {
+  return (
+    <button type="button" className="partner" aria-pressed={chosen} disabled={disabled} onClick={onChoose}>
+      <Thumbs works={works} />
+      <strong>{name}</strong>
+      <small>{detail}</small>
+    </button>
+  )
+}
+
+const lockIcon = (
+  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+    <path d="M4.75 7V5a3.25 3.25 0 0 1 6.5 0v2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <rect x="3" y="7" width="10" height="7.5" rx="1.5" fill="currentColor" />
+  </svg>
+)
 
 function DeleteConversation({ id, onDeleted }) {
   const [confirming, setConfirming] = useState(false)
@@ -125,18 +138,20 @@ function DeleteConversation({ id, onDeleted }) {
   )
 }
 
-export default function Sparring({ works, tasks, onTasksChange, convId, presetLoraId }) {
+export default function Sparring({ works, loading, tasks, onTasksChange, convId, presetLoraId }) {
   const [conversations, setConversations] = useState(null)
   const [loras, setLoras] = useState(null)
   const [conv, setConv] = useState(null)
   const [loraChoice, setLoraChoice] = useState(presetLoraId ? String(presetLoraId) : null)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [pending, setPending] = useState('')  // je vraag staat er meteen, ook voordat de server hem terugstuurt
   const [error, setError] = useState('')
   const lock = useRef(false)
   const input = useRef(null)
   const log = useRef(null)
   const waitingFor = useRef(null)
+  const following = useRef(true)  // alleen meescrollen als je al onderaan stond
   const current = conv?.id === convId ? conv : null
   const chatTasks = current ? tasks.filter((task) => task.kind === 'chat' && task.payload.conversation_id === current.id) : []
   const busyTask = chatTasks.find(isActive)
@@ -148,6 +163,13 @@ export default function Sparring({ works, tasks, onTasksChange, convId, presetLo
   const lastAnswer = messages.findLastIndex((m) => m.role === 'assistant' && m.content && !m.tool_calls)
   // Laatste vraag zonder antwoord en niets in de wachtrij: mislukt (ook als dat gebeurde terwijl je weg was).
   const unanswered = !busy && messages.at(-1)?.role === 'user'
+  const ready = !loading && loras !== null  // anders ziet iemand met werk heel even "upload eerst je werk"
+  const visible = messages.map((message, index) => ({ message, index })).filter(({ message }) => shown(message))
+  const choices = starters.filter((starter) => (lora || !starter.needsLora) && (works.length || starter.fill))
+  const trainedOn = (item) => {
+    const ids = new Set(item?.dataset_id?.split(',') ?? [])
+    return works.filter((work) => ids.has(work.id))
+  }
 
   const refreshList = () => listConversations().then(setConversations).catch(() => setConversations([]))
   useEffect(() => {
@@ -157,6 +179,7 @@ export default function Sparring({ works, tasks, onTasksChange, convId, presetLo
 
   useEffect(() => {
     setError('')
+    following.current = true
     if (!convId) { setConv(null); return }
     getConversation(convId).then(setConv).catch((problem) => setError(problem.message))
   }, [convId])
@@ -189,15 +212,19 @@ export default function Sparring({ works, tasks, onTasksChange, convId, presetLo
     }
   }
 
+  // De echte vraag staat in het gesprek: de tijdelijke bubbel mag weg.
+  useEffect(() => { setPending('') }, [messages.length])
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [messages.length, busy])
+    if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight
+  }, [messages.length, busy, pending, ready])
 
   async function send(content) {
     const question = content.trim()
     if (!question || busy || lock.current) return
     lock.current = true
+    following.current = true  // je eigen vraag wil je zien
     setSending(true)
+    setPending(question)
     setError('')
     try {
       const id = current?.id ?? (await createConversation(chosenId)).id
@@ -209,6 +236,7 @@ export default function Sparring({ works, tasks, onTasksChange, convId, presetLo
       refreshList()
     } catch (problem) {
       setError(problem.message)
+      setPending('')
     } finally {
       lock.current = false
       setSending(false)
@@ -223,12 +251,12 @@ export default function Sparring({ works, tasks, onTasksChange, convId, presetLo
 
   return (
     <section>
-      <PageHeading title="Sparringpartner" subtitle="Een spiegel voor je werk. Hij laat zien wat er steeds terugkomt en stelt er vragen over." />
+      <h1 className="sr-only">Sparringpartner</h1>
       <div className="sparring-grid">
         <nav className="panel conversation-list" aria-label="Gesprekken">
-          <a className="pill primary" href="#/sparring" aria-current={!convId ? 'page' : undefined}>✦ Nieuw gesprek</a>
+          <a className="pill" href="#/sparring" aria-current={!convId ? 'page' : undefined}><span aria-hidden="true">+</span> Nieuw gesprek</a>
           {conversations === null ? <p className="subtitle mt-3">Gesprekken laden…</p>
-            : !conversations.length ? <p className="subtitle mt-3">Nog geen gesprekken. Je gesprekken blijven hier staan.</p> : (
+            : !conversations.length ? <p className="subtitle mt-3">Nog geen gesprekken.</p> : (
             <ul>
               {conversations.map((item) => (
                 <li key={item.id}>
@@ -243,68 +271,134 @@ export default function Sparring({ works, tasks, onTasksChange, convId, presetLo
         </nav>
 
         <section className="panel chat" aria-labelledby="chat-title">
-          <header className="flex flex-wrap items-start justify-between gap-3">
-            <div>
+          <header className="chat-header">
+            <span className="chat-avatar" aria-hidden="true">✳</span>
+            <div className="min-w-0 flex-1">
               <h2 id="chat-title">{current?.title || 'Nieuw gesprek'}</h2>
-              <p className="subtitle">{lora ? 'Met je LoRA “' + lora.name + '”' : 'Zonder LoRA'} · alleen jij ziet dit gesprek</p>
+              <p className="subtitle">{lora ? 'Met je LoRA “' + lora.name + '”' : loras ? 'Zonder LoRA' : ''}</p>
             </div>
             {current && <DeleteConversation key={current.id} id={current.id} onDeleted={() => { window.location.hash = '/sparring'; refreshList() }} />}
           </header>
 
-          {!current && !convId && (
-            <div className="chat-start">
-              <label className="form-fields">LoRA voor dit gesprek
-                <select value={chosenId === null ? '' : String(chosenId)} onChange={(event) => setLoraChoice(event.target.value)} disabled={!loras}>
-                  {loras?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  <option value="">Zonder LoRA (alleen je portfolio)</option>
-                </select>
-              </label>
-              {loras && !loras.length && <p className="subtitle">Nog geen LoRA. <a className="text-link" href="#/portfolio">Train er een in je portfolio</a> om je stijl te kunnen uitvergroten.</p>}
-              <p className="eyebrow mt-4">Begin met</p>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {starters.map((starter) => (
-                  <button key={starter.label} type="button" className="pill" disabled={busy || (starter.needsLora && !lora)}
-                    title={starter.needsLora && !lora ? 'Kies eerst een LoRA' : undefined} onClick={() => start(starter)}>
-                    {starter.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="chat-log" role="log" aria-label="Gesprek" tabIndex="0" ref={log}
+            onScroll={(event) => { const el = event.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}>
+            <p className="chat-notice">{lockIcon}<span>Ik draai op een eigen GPU-server. Je werk en je gesprekken gaan niet naar OpenAI, Google of een ander techbedrijf, en alleen jij kunt ze zien.</span></p>
 
-          <div className="chat-log" role="log" aria-label="Gesprek" tabIndex="0" ref={log}>
-            {messages.map((message, index) => message.role === 'tool'
-              ? <ToolResult key={index} message={message} />
-              // Tekst naast een tool-aanroep is denken hardop; het echte antwoord komt erna.
-              : message.content && !message.tool_calls && (
-                <div className={'bubble ' + message.role} key={index}>
-                  <span className="sr-only">{message.role === 'user' ? 'Jij' : 'Sparringpartner'} zegt </span>
-                  {message.content}
+            {/* Het welkomstbericht bestaat alleen in de browser: het gaat nooit naar de server of het taalmodel. */}
+            {!convId && !ready && <Row><div className="bubble typing" role="status"><span className="dots" aria-hidden="true"><i /><i /><i /></span>Laden…</div></Row>}
+            {!convId && ready && <>
+              <Row>
+                <div className="bubble">
+                  Hoi! Ik ben je sparringpartner. Ik kijk naar kleur, textuur, onderwerp en compositie in je werk, en laat steeds zien waar ik iets op baseer. Ik geef geen oordeel: jij bepaalt wat klopt.
+                </div>
+              </Row>
+              {!works.length && !loras.length ? (
+                <Row cont>
+                  <div className="bubble rich">
+                    <p>Ik heb nog geen werk van je gezien. Upload eerst een paar werken, dan kan ik meekijken.</p>
+                    <a className="pill mt-3" href="#/portfolio">Werk uploaden</a>
+                  </div>
+                </Row>
+              ) : !loras.length ? (
+                <Row cont>
+                  <div className="bubble rich">
+                    <p>Je hebt nog geen LoRA. Met een LoRA kan ik je stijl uitvergroten en beelden in jouw stijl maken. Train er een, of we praten meteen over je hele portfolio.</p>
+                    <a className="pill mt-3" href="#/portfolio/loras">Train een LoRA</a>
+                  </div>
+                </Row>
+              ) : (
+                <Row cont wide>
+                  <div className="bubble rich">
+                    <p>Met welke sparringpartner wil je praten? Elke LoRA kent alleen de werken waarop hij getraind is.</p>
+                    <div className="partner-grid" role="group" aria-label="Kies je sparringpartner">
+                      {loras.map((item) => (
+                        <Partner key={item.id} name={item.name} detail={item.work_count + ' werken'} works={trainedOn(item)}
+                          chosen={chosenId === item.id} disabled={busy} onChoose={() => setLoraChoice(String(item.id))} />
+                      ))}
+                      <Partner name="Zonder LoRA" detail="Je hele portfolio" works={works}
+                        chosen={chosenId === null} disabled={busy} onChoose={() => setLoraChoice('')} />
+                    </div>
+                  </div>
+                </Row>
+              )}
+              {choices.length > 0 && (
+                <Row cont>
+                  <div className="bubble rich">
+                    <p>{works.length ? 'Waar beginnen we mee?' : 'Of vertel me alvast over een idee.'}</p>
+                    <div className="starter-chips">
+                      {/* Zonder LoRA valt er niets uit te vergroten: die starters dan weglaten in plaats van een grijze knop met tooltip */}
+                      {choices.map((starter) => (
+                        <button key={starter.label} type="button" className="pill" disabled={busy} onClick={() => start(starter)}>
+                          {starter.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </Row>
+              )}
+            </>}
+            {current && (
+              <Row>
+                <div className="bubble rich">
+                  {lora ? <>
+                    {/* Werken kunnen na de training uit het portfolio verwijderd zijn; de LoRA blijft dan bestaan. */}
+                    <p>Je praat met je LoRA “{lora.name}”, getraind op {lora.work_count} werken{trainedOn(lora).length ? ':' : '. Die staan niet meer in je portfolio.'}</p>
+                    <Thumbs works={trainedOn(lora)} max={8} />
+                  </> : <p>Je praat zonder LoRA. Ik kijk naar je hele portfolio.</p>}
+                </div>
+              </Row>
+            )}
+
+            {visible.map(({ message, index }, n) => {
+              const from = side(message)
+              const above = n ? side(visible[n - 1].message) : 'assistant'
+              return (
+                <Row key={index} from={from} cont={above === from} wide={message.role === 'tool'}>
+                  {message.role === 'tool' ? <ToolResult message={message} /> : (
+                    <div className="bubble">
+                      <span className="sr-only">{from === 'user' ? 'Jij' : 'Sparringpartner'} zegt </span>
+                      {message.content}
+                    </div>
+                  )}
                   {index === lastAnswer && index === messages.length - 1 && !busy && (
                     <button type="button" className="text-link reject" onClick={() => send('Dat herken ik niet in mijn werk.')}>
                       Dat herken ik niet
                     </button>
                   )}
+                </Row>
+              )
+            })}
+            {pending && !(messages.at(-1)?.role === 'user' && messages.at(-1).content === pending) && <Row from="user" cont={visible.at(-1)?.message.role === 'user'}><div className="bubble">{pending}</div></Row>}
+            {busy && (
+              <Row>
+                <div className="bubble typing" aria-live="polite">
+                  <span className="dots" aria-hidden="true"><i /><i /><i /></span>
+                  {busyTask?.status === 'queued' ? 'In de wachtrij · plek ' + (busyTask.queue_position + 1) : 'Ik kijk naar je werk…'}
                 </div>
-              ))}
-            {busy && <p className="subtitle" aria-live="polite">{busyTask?.status === 'queued' ? 'In de wachtrij · plek ' + (busyTask.queue_position + 1) : 'Je sparringpartner kijkt naar je werk…'}</p>}
+              </Row>
+            )}
           </div>
-          {unanswered && (
-            <div className="error flex flex-wrap items-center justify-between gap-2" role="alert">
-              <span>{failed?.error ?? 'Er kwam geen antwoord op je laatste vraag.'}</span>
-              <button type="button" className="pill" onClick={retry}>Probeer opnieuw</button>
-            </div>
-          )}
-          {error && <p className="error" role="alert">{error}</p>}
-          <form className="chat-form" onSubmit={(event) => { event.preventDefault(); send(text) }}>
-            <label className="sr-only" htmlFor="chat-message">Stel een vraag over je werk of breng een idee in</label>
-            <input id="chat-message" ref={input} maxLength="2000" placeholder="Stel een vraag over je werk of breng een idee in…"
-              value={text} readOnly={busy} onChange={(event) => setText(event.target.value)} />
-            <button className="pill primary" aria-label="Verstuur" disabled={busy || !text.trim()}>↗</button>
-          </form>
-        </section>
 
-        <Mirror lora={lora} works={works} />
+          <div className="chat-compose">
+            {unanswered && (
+              <div className="error flex flex-wrap items-center justify-between gap-2" role="alert">
+                <span>{failed?.error ?? 'Er kwam geen antwoord op je laatste vraag.'}</span>
+                <button type="button" className="pill" onClick={retry}>Probeer opnieuw</button>
+              </div>
+            )}
+            {error && <p className="error" role="alert">{error}</p>}
+            <form className="chat-form" onSubmit={(event) => { event.preventDefault(); send(text) }}>
+              <label className="sr-only" htmlFor="chat-message">Stel een vraag over je werk of breng een idee in</label>
+              <textarea id="chat-message" ref={input} rows="1" maxLength="2000" placeholder="Stel een vraag over je werk of breng een idee in…"
+                value={text} readOnly={busy} onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter verstuurt, Shift+Enter is een nieuwe regel. isComposing: niet versturen midden in een IME-teken.
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(text) }
+                }} />
+              <button className="pill primary" aria-label="Verstuur" disabled={busy || !text.trim()}>↗</button>
+            </form>
+          </div>
+        </section>
       </div>
     </section>
   )

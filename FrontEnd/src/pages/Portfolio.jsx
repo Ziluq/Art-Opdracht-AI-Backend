@@ -4,6 +4,8 @@ import { imageUrl } from '../services/auth.js'
 import { deleteWork, imageTypes, maxImageSize, uploadWork } from '../services/portfolio.js'
 import Loras from './Loras.jsx'
 
+const fileRules = 'JPG, PNG, WebP, GIF of AVIF, tot ' + maxImageSize / 1024 / 1024 + ' MB per bestand.'
+
 // Eén werk groot bekijken. Native <dialog>: Esc sluit, focus gaat terug naar de kaart.
 function Viewer({ work, onClose }) {
   const dialog = useRef(null)
@@ -52,52 +54,49 @@ function UploadStatus({ queue, onRetry, onClear }) {
   )
 }
 
-function DeleteSelected({ count, onDelete, onCancel }) {
-  const [confirming, setConfirming] = useState(false)
+const deleteLabel = (count) => count === 1 ? 'Verwijder dit werk' : count ? 'Verwijder deze ' + count + ' werken' : 'Verwijder werk'
+
+// Laatste stap voor verwijderen. Native <dialog>: Esc of klikken naast het venster = houden.
+function ConfirmDelete({ count, onConfirm, onClose }) {
+  const dialog = useRef(null)
   const [busy, setBusy] = useState(false)
-  const label = 'Verwijder ' + count + (count === 1 ? ' werk' : ' werken')
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+  }, [])
 
   async function remove() {
     setBusy(true)
-    await onDelete()
-    setBusy(false)
-    setConfirming(false)
+    await onConfirm()
+    onClose()
   }
 
-  if (!confirming) {
-    return (
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="pill danger" disabled={!count} onClick={() => setConfirming(true)}>{label}</button>
-        <button type="button" className="pill" onClick={onCancel}>Klaar</button>
-      </div>
-    )
-  }
   return (
-    <div className="selection-confirm" role="alert">
-      <p className="subtitle">{count === 1 ? 'Dit werk verdwijnt' : 'Deze ' + count + ' werken verdwijnen'} definitief, met de afbeelding. LoRA’s die al getraind zijn blijven bestaan.</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="pill danger" disabled={busy} onClick={remove}>{busy ? 'Verwijderen…' : label}</button>
-        <button type="button" className="pill" disabled={busy} autoFocus onClick={() => setConfirming(false)}>Werken houden</button>
+    <dialog className="confirm" ref={dialog} aria-labelledby="confirm-title"
+      onCancel={(event) => { if (busy) event.preventDefault() }} onClose={() => { if (!busy) onClose() }}
+      onClick={(event) => { if (event.target === dialog.current && !busy) onClose() }}>
+      <h2 id="confirm-title">{count === 1 ? 'Dit werk verwijderen?' : 'Deze ' + count + ' werken verwijderen?'}</h2>
+      <p>{count === 1 ? 'Het werk verdwijnt' : 'De werken verdwijnen'} definitief, met de afbeelding. LoRA’s die al getraind zijn blijven bestaan.</p>
+      <div className="confirm-actions">
+        <button type="button" className="pill" autoFocus disabled={busy} onClick={onClose}>{count === 1 ? 'Werk houden' : 'Werken houden'}</button>
+        <button type="button" className="pill danger" disabled={busy} onClick={remove}>{busy ? 'Verwijderen…' : deleteLabel(count)}</button>
       </div>
-    </div>
+    </dialog>
   )
 }
 
 export default function Portfolio({ works, loading, onAdd, onDelete, tasks, onTasksChange }) {
   const [query, setQuery] = useState('')
-  const [latest, setLatest] = useState(false)
   const [queue, setQueue] = useState([])
   const [dragging, setDragging] = useState(false)
   const [selecting, setSelecting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
   const [viewing, setViewing] = useState(null)
   const [error, setError] = useState('')
   const picker = useRef(null)
   const nextKey = useRef(0)  // hoort bij deze lijst: een module-teller liep na herladen (HMR) dubbel
-  const results = works.filter(({ title, medium, tags }) =>
-    [title, medium, ...tags].join(' ').toLocaleLowerCase('nl').includes(query.trim().toLocaleLowerCase('nl')),
-  )
-  if (latest) results.sort((a, b) => new Date(b.date) - new Date(a.date))
+  // Alleen op titel, zoals het zoekveld zegt. De volgorde komt al nieuwste eerst uit App.
+  const results = works.filter(({ title }) => title.toLocaleLowerCase('nl').includes(query.trim().toLocaleLowerCase('nl')))
 
   const update = (key, fields) => setQueue((list) => list.map((item) => item.key === key ? { ...item, ...fields } : item))
 
@@ -155,55 +154,39 @@ export default function Portfolio({ works, loading, onAdd, onDelete, tasks, onTa
     if (!failed) setSelecting(false)
   }
 
-  const allShown = results.length > 0 && results.every((work) => selected.has(work.id))
+  const empty = !works.length && !loading
 
   return (
     <section>
-      <header className="portfolio-hero">
-        <div className="hero-inner">
-          <div className="hero-copy">
-            <p className="eyebrow">Fontys · Kunst &amp; Design</p>
-            <h1>Jouw werk.<br />Jouw wereld.</h1>
-            <p className="subtitle">Upload je werk, train er een LoRA op en ontdek met je sparringpartner wat er steeds terugkomt.</p>
-            <button className="hero-button" onClick={() => picker.current.click()}>
-              Werk toevoegen <span aria-hidden="true">↗</span>
-            </button>
-            <input ref={picker} type="file" multiple accept={imageTypes.join(',')} hidden
-              onChange={(event) => { addFiles(event.target.files); event.target.value = '' }} />
-          </div>
-          <img className="hero-art" src={import.meta.env.BASE_URL + 'studio.svg'} alt="" />
-        </div>
-      </header>
       <div className={'portfolio-list' + (dragging ? ' dropping' : '')}
         onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true) } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}
         onDrop={(event) => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files) }}>
-        {dragging && <p className="drop-hint" aria-hidden="true">Laat los om te uploaden</p>}
+        {dragging && <p className="drop-hint" aria-hidden="true">Laat los om te uploaden · {fileRules}</p>}
+        <input ref={picker} type="file" multiple accept={imageTypes.join(',')} hidden
+          onChange={(event) => { addFiles(event.target.files); event.target.value = '' }} />
         <div className="gallery-heading flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h2>Mijn portfolio</h2>
-            <p className="subtitle" role="status">
-              {selecting
-                ? selected.size + ' van ' + results.length + ' geselecteerd'
-                : results.length + (results.length === 1 ? ' kunstwerk' : ' kunstwerken') + ' · sleep afbeeldingen hierheen om ze toe te voegen'}
-            </p>
+            <h1>Mijn portfolio</h1>
+            {!empty && <p className="subtitle tabular" role="status">
+              {!selecting ? results.length + (results.length === 1 ? ' kunstwerk' : ' kunstwerken')
+                : selected.size ? selected.size + ' van ' + works.length + ' gekozen'
+                : 'Klik op de werken die je wilt verwijderen'}
+            </p>}
           </div>
-          {selecting ? (
-            <div className="portfolio-tools flex flex-wrap items-center gap-3">
-              <button type="button" className="pill" disabled={!results.length}
-                onClick={() => setSelected(allShown ? new Set() : new Set(results.map((work) => work.id)))}>
-                {allShown ? 'Niets selecteren' : 'Alles selecteren'}
-              </button>
-              <DeleteSelected count={selected.size} onDelete={removeSelected} onCancel={stopSelecting} />
-            </div>
-          ) : (
+          {!empty && (
             <div className="portfolio-tools flex flex-wrap items-center gap-3">
               <Search label="Zoek op titel…" value={query} onChange={setQuery} />
-              <div className="flex gap-3" role="group" aria-label="Volgorde">
-                <button className="pill" aria-pressed={!latest} onClick={() => setLatest(false)}>Alles</button>
-                <button className="pill" aria-pressed={latest} onClick={() => setLatest(true)}>Nieuwste</button>
-              </div>
-              <button type="button" className="pill" disabled={!works.length} onClick={() => setSelecting(true)}>Selecteer</button>
+              {selecting ? <>
+                <button type="button" className="pill" onClick={stopSelecting}>Annuleer</button>
+                <button type="button" className="pill danger" disabled={!selected.size} onClick={() => setConfirming(true)}>
+                  {deleteLabel(selected.size)}
+                </button>
+              </> : <>
+                <button type="button" className="pill" onClick={() => setSelecting(true)}>Verwijderen</button>
+                <button type="button" className="pill primary" title={'Of sleep afbeeldingen naar deze pagina. ' + fileRules}
+                  onClick={() => picker.current.click()}>Werk toevoegen</button>
+              </>}
             </div>
           )}
         </div>
@@ -216,12 +199,26 @@ export default function Portfolio({ works, loading, onAdd, onDelete, tasks, onTa
                 onClick={() => selecting ? toggle(work.id) : setViewing(work)} />
             ))}
           </div>
-        ) : <p className="empty-state" role="status">{works.length
-          ? 'Geen kunstwerken gevonden. Probeer een andere zoekterm.'
-          : loading ? 'Portfolio laden…' : 'Je portfolio is nog leeg. Kies Werk toevoegen of sleep afbeeldingen hierheen. Je kunt er veel tegelijk kiezen.'}</p>}
+        ) : works.length || loading ? (
+          <p className="empty-state" role="status">{works.length ? 'Geen kunstwerken gevonden. Probeer een andere zoekterm.' : 'Portfolio laden…'}</p>
+        ) : (
+          // Nog niets: uploaden is de enige stap die nu telt, dus groot en als eerste.
+          <div className="first-upload">
+            <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+              <rect x="5" y="9" width="38" height="30" rx="4" fill="none" stroke="currentColor" strokeWidth="2.5" />
+              <circle cx="17" cy="19" r="3.5" fill="currentColor" />
+              <path d="M8 35l11-11 8 8 5-5 11 11" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+            </svg>
+            <h2>Voeg je eerste werk toe</h2>
+            <p>Sleep afbeeldingen hierheen of kies ze op je computer. Je kunt er veel tegelijk kiezen.</p>
+            <button type="button" className="pill primary" onClick={() => picker.current.click()}>Werk toevoegen</button>
+            <small>{fileRules}</small>
+          </div>
+        )}
         <Loras works={works} loading={loading} tasks={tasks} onTasksChange={onTasksChange} />
       </div>
       {viewing && <Viewer work={viewing} onClose={() => setViewing(null)} />}
+      {confirming && <ConfirmDelete count={selected.size} onConfirm={removeSelected} onClose={() => setConfirming(false)} />}
     </section>
   )
 }

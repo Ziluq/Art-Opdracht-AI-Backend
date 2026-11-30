@@ -14,6 +14,7 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -70,6 +71,14 @@ REJECT_HINT = (
     "tools aan. Erken het in één zin en stel één open vraag over wat de student zelf in het werk ziet of bedoelde."
 )
 
+# Zonder werk verzon het model observaties ("je werkt vaak met donkere kleuren") op een simpele "Hoi". Dit feit
+# hoort in de systeemprompt, net als NO_LORA. Gemeten (qwen3-vl:4b-instruct, 10x "maak een kat"): hier 10/10 een
+# beeld; als extra system-bericht achteraan 0/10, want dan beloofde het model het beeld alleen in tekst.
+EMPTY_PORTFOLIO = (
+    "\n\nHet portfolio van deze student is nog leeg: je hebt nog geen enkel werk van de student gezien. Zeg dus "
+    "niets over het werk, de kleuren of de stijl van de student. Beelden maken met genereer_beelden kan wel."
+)
+
 NO_LORA = "\n\nDeze student heeft voor dit gesprek geen LoRA gekozen: genereer_beelden kan alleen met sterkte 0."
 
 DESCRIBE = (
@@ -103,6 +112,17 @@ TOOLS = [
         }},
     }},
 ]
+
+# Het model schreef soms een tool-aanroep als tekst ("Genereer_beelden met prompt: ...") en deed alsof er een beeld
+# was. Een toolnaam hoort nooit bij de student: zo'n antwoord wordt TOOL_FAILED. Geen tweede poging, want een extra
+# instructie achteraan gaf 0/10 tool-aanroepen. Beloftes ("ik maak een beeld") herkennen gaf valse alarmen op
+# aanbiedingen ("dan maak ik beelden voor je"), en met EMPTY_PORTFOLIO in de systeemprompt kwamen ze niet meer voor.
+TOOL_AS_TEXT = re.compile(r"\b(" + "|".join(t["function"]["name"] for t in TOOLS) + r")\b", re.IGNORECASE)
+TOOL_FAILED = "Dat lukte me nu niet. Wil je het nog een keer vragen?"
+
+
+def _fake(content):
+    return bool(TOOL_AS_TEXT.search(content))
 
 
 class ToolError(Exception):
@@ -142,6 +162,8 @@ class _Turn:
         self.image_dir = Path(task["payload"]["image_dir"])
         self.lora = store.get_lora(self.user_id, conv["lora_id"]) if conv["lora_id"] else None
         self.works = store.list_works(self.user_id)
+        self.model = store.chat_model(self.user_id) or CHAT_MODEL  # gekozen in Instellingen
+        self.image_model = store.image_model(self.user_id) or trainer.BASE_MODEL
         self.on_gpu = None
         self.done = set()  # tool-aanroepen in deze beurt: het model herhaalt zich soms
 
@@ -154,8 +176,13 @@ class _Turn:
         await self.gpu("llm")
         for attempt in (1, 2):
             try:
-                return await ollama.chat(self.node, CHAT_MODEL, messages, think=False, options=OPTIONS, **extra)
+                return await ollama.chat(self.node, self.model, messages, think=False, options=OPTIONS, **extra)
             except httpx.HTTPStatusError as e:
+                if e.response.status_code == 404 and self.model != CHAT_MODEL:
+                    # Het gekozen model staat (niet meer) op deze node: de standaard in plaats van geen antwoord.
+                    log.warning("taalmodel %s niet op node %s, %s gebruikt", self.model, self.node, CHAT_MODEL)
+                    self.model = CHAT_MODEL
+                    return await self.ask(messages, **extra)
                 # Vlak na een training is de GPU soms nog niet vrij en kan Ollama het model niet laden (500).
                 if e.response.status_code < 500 or attempt == 2:
                     raise
@@ -202,11 +229,11 @@ class _Turn:
         if not 1 <= len(scales) <= 4 or not all(0 <= s <= MAX_SCALE for s in scales):
             raise ToolError(f"sterktes: 1 tot 4 verschillende getallen tussen 0 en {MAX_SCALE:g}")
         lora = self.lora
-        if lora is None and any(scales):
-            raise ToolError("er is geen LoRA gekozen, alleen sterkte 0 kan")
+        if lora is None:
+            scales = [0.0]  # zonder LoRA is elke sterkte hetzelfde beeld; een fout liet het model opgeven
         await self.gpu("image")
         seed = secrets.randbelow(2**31)
-        model = lora["base_model"] if lora else trainer.BASE_MODEL
+        model = lora["base_model"] if lora else self.image_model  # een LoRA werkt alleen op zijn eigen basismodel
         text = f"{lora['trigger_word']} {prompt}" if lora else prompt  # met en zonder LoRA: precies dezelfde prompt
         self.image_dir.mkdir(parents=True, exist_ok=True)
         attachments = []
@@ -268,7 +295,7 @@ async def run(task, node):
     if conv is None:
         raise TaskFailed("Dit gesprek bestaat niet meer.")
     turn = _Turn(task, node, conv)
-    system = SYSTEM + ("" if turn.lora else NO_LORA)
+    system = SYSTEM + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
     history = [{"role": "system", "content": system}, *map(_for_model, conv["messages"])]
     if conv["messages"] and conv["messages"][-1]["content"].startswith(REJECT):
         history.append({"role": "system", "content": REJECT_HINT})
@@ -278,6 +305,9 @@ async def run(task, node):
         msg = {"role": "assistant", "content": (reply.get("content") or "").strip()}
         if reply.get("tool_calls"):
             msg["tool_calls"] = reply["tool_calls"]
+        elif _fake(msg["content"]):
+            log.warning("toolnaam als tekst: %s", msg["content"][:150])
+            msg["content"] = TOOL_FAILED
         history.append(msg)
         new.append(msg)
         if "tool_calls" not in msg:
@@ -288,6 +318,7 @@ async def run(task, node):
             new.append(result)
     else:  # nog steeds tools aan het aanroepen: nu een antwoord zonder tools
         reply = await turn.ask(history)
-        new.append({"role": "assistant", "content": (reply.get("content") or "").strip()})
+        content = (reply.get("content") or "").strip()
+        new.append({"role": "assistant", "content": TOOL_FAILED if _fake(content) else content})
     store.add_messages(task["user_id"], conv["id"], new)
     return {"conversation_id": conv["id"]}

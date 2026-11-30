@@ -6,6 +6,7 @@ staat in de taak in Postgres, dus na een herstart van de backend volgt de schedu
 
 import asyncio
 import logging
+import os
 import secrets
 import shutil
 import tempfile
@@ -18,11 +19,24 @@ from app.util.inference import toolkit
 
 log = logging.getLogger(__name__)
 
-# Eén basismodel voor alles (zie README inference-server: elke LoRA hoort bij zijn basismodel).
-BASE_MODEL = "Qwen/Qwen-Image-2.1"
-TOOLKIT_MODEL = {"name_or_path": BASE_MODEL, "arch": "qwen_image_2", "quantize": True, "quantize_te": True}  # 4090: 24 GB
-SCHEDULER, RESOLUTION, GUIDANCE, STEPS = "flowmatch", [512, 768], 3.0, 1000  # MVP: snel boven mooi
-GENERATE = {"size": "1024x1024", "steps": 30}
+# Het standaard-beeldmodel. Een student kan in Instellingen een ander kiezen (store.image_model); dat geldt
+# voor beelden zonder LoRA en nieuwe trainingen. Elke LoRA onthoudt zijn basismodel en genereert daarop.
+BASE_MODEL = os.environ.get("IMAGE_MODEL", "Qwen/Qwen-Image-2.1")
+# Per model de ai-toolkit-instellingen: (model-blok, scheduler, resoluties, guidance). arch uit ai-toolkit.
+# shortcut: alleen deze twee modellen kunnen trainen; een nieuw IMAGE_MODEL hier toevoegen.
+TRAIN = {
+    "Qwen/Qwen-Image-2.1": (  # 4090: 24 GB
+        {"name_or_path": "Qwen/Qwen-Image-2.1", "arch": "qwen_image_2", "quantize": True, "quantize_te": True},
+        "flowmatch", [512, 768], 3.0,
+    ),
+    "stable-diffusion-v1-5/stable-diffusion-v1-5": (
+        {"name_or_path": "stable-diffusion-v1-5/stable-diffusion-v1-5", "arch": "sd1", "quantize": False, "quantize_te": False},
+        "ddpm", [512], 7.0,
+    ),
+}
+STEPS = 1000  # MVP: snel boven mooi
+# shortcut: maat en stappen horen bij het model; later voegen admins modellen toe met hun eigen maat en stappen.
+GENERATE = {"size": os.environ.get("IMAGE_SIZE", "1024x1024"), "steps": int(os.environ.get("IMAGE_STEPS", 30))}
 MIN_WORKS = 3
 POLL_SECONDS = 15
 
@@ -48,7 +62,10 @@ async def _start(task, node):
             files += [dest, dest.with_suffix(".txt")]
         dataset = await toolkit.create_dataset(node, unique, files)
     # train() ontlaadt ook imagegen en Ollama, dus de GPU is helemaal vrij
-    job_id = await toolkit.train(node, unique, dataset, trigger, TOOLKIT_MODEL, SCHEDULER, RESOLUTION, GUIDANCE, STEPS)
+    model = p.get("base_model", BASE_MODEL)  # oude taken van voor de modelkeuze hebben geen base_model
+    if model not in TRAIN:  # .env veranderd terwijl de taak wachtte
+        raise TaskFailed(f"Trainen op {model} kan nog niet.")
+    job_id = await toolkit.train(node, unique, dataset, trigger, *TRAIN[model], STEPS)
     return {**p, "job_id": job_id, "dataset": dataset}
 
 

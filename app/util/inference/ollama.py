@@ -5,6 +5,7 @@ kunnen (firewall/VPN).
 """
 
 import asyncio
+import json
 import os
 
 import httpx
@@ -42,6 +43,37 @@ async def chat(node, model, messages, **extra):
 
 async def models(node):
     return [m["name"] for m in (await _get(node, "/api/tags"))["models"]]
+
+
+async def suitable(node, model):
+    """Kan de sparringpartner dit model gebruiken? Het moet tools aanroepen en beelden zien."""
+    r = await client.post(_url(node, "/api/show"), json={"model": model})
+    return r.status_code == 200 and {"tools", "vision"} <= set(r.json().get("capabilities", []))
+
+
+async def chat_models(node):
+    names = await models(node)
+    ok = await asyncio.gather(*(suitable(node, m) for m in names))
+    return [m for m, good in zip(names, ok) if good]
+
+
+async def pull(node, model, progress):
+    """Downloadt het model naar de node. progress(0..1) na elke stap. Geeft Ollama's fouttekst of None."""
+    async with client.stream("POST", _url(node, "/api/pull"), json={"model": model}, timeout=None) as r:
+        if r.status_code >= 400:
+            await r.aread()
+            return r.json().get("error", r.text) if r.headers.get("content-type", "").startswith("application/json") else r.text
+        async for line in r.aiter_lines():
+            step = json.loads(line) if line.strip() else {}
+            if "error" in step:
+                return step["error"]
+            if step.get("total"):
+                progress(step.get("completed", 0) / step["total"])
+    return None
+
+
+async def delete(node, model):
+    (await client.request("DELETE", _url(node, "/api/delete"), json={"model": model})).raise_for_status()
 
 
 async def loaded(node):

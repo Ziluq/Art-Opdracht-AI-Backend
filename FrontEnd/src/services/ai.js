@@ -21,6 +21,16 @@ export const renameLora = (id, name) =>
 export const deleteLora = (id) =>
   request('/api/loras/' + id, { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')
 
+// Instellingen: welk taal- en beeldmodel de sparringpartner gebruikt (null = de standaard). Alleen wat je meestuurt verandert.
+export const getSettings = () => request('/api/settings')
+export const saveSettings = (changes) =>
+  request('/api/settings', send('PUT', changes), 'Opslaan is mislukt. Probeer het opnieuw.')
+// Een model toevoegen wordt een taak in de wachtrij; daarna staat het voor iedereen in de lijst.
+export const addChatModel = (name) =>
+  request('/api/settings/chat-models', send('POST', { name }), 'Toevoegen is mislukt. Probeer het opnieuw.')
+export const addImageModel = (name) =>
+  request('/api/settings/image-models', send('POST', { name }), 'Toevoegen is mislukt. Probeer het opnieuw.')
+
 // Gesprekken met de sparringpartner. Een bericht wordt een chattaak; het antwoord staat daarna in het gesprek.
 export const listConversations = () => request('/api/conversations')
 export const getConversation = (id) => request('/api/conversations/' + id)

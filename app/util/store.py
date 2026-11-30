@@ -50,6 +50,10 @@ CREATE TABLE IF NOT EXISTS conversations (
     lora_id BIGINT REFERENCES loras(id) ON DELETE SET NULL, messages JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL
 );
+-- Het taalmodel dat de student in Instellingen koos. NULL = de standaard (sparring.CHAT_MODEL).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_model TEXT;
+-- Het beeldmodel uit Instellingen, voor beelden zonder LoRA en nieuwe trainingen. NULL = trainer.BASE_MODEL.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS image_model TEXT;
 -- analysis: palet en beeldbeschrijving van de sparringpartner, één keer per werk gemaakt
 ALTER TABLE works ADD COLUMN IF NOT EXISTS analysis JSONB;
 -- 0 = zonder LoRA. Beelden uit een gesprek verdwijnen met het gesprek.
@@ -273,6 +277,29 @@ def add_generation(user_id, g):
         g["id"], user_id, g["prompt"], g["seed"], g["base_model"], g["lora_id"], g["lora_name"], g["lora_sha256"],
         g["lora_scale"], g["conversation_id"], g["image"], g["date"],
     )
+
+
+# --- instellingen
+
+
+def chat_model(user_id):
+    """Het gekozen taalmodel van de student, of None voor de standaard."""
+    rows = _all("SELECT chat_model FROM users WHERE id = %s", user_id)
+    return rows[0]["chat_model"] if rows else None
+
+
+def set_chat_model(user_id, model):
+    _run("UPDATE users SET chat_model = %s WHERE id = %s", model, user_id)
+
+
+def image_model(user_id):
+    """Het gekozen beeldmodel van de student, of None voor de standaard."""
+    rows = _all("SELECT image_model FROM users WHERE id = %s", user_id)
+    return rows[0]["image_model"] if rows else None
+
+
+def set_image_model(user_id, model):
+    _run("UPDATE users SET image_model = %s WHERE id = %s", model, user_id)
 
 
 # --- gesprekken met de sparringpartner

@@ -14,15 +14,18 @@ import time
 
 import httpx
 
-from app.util import sparring, store, trainer
+from app.util import models, sparring, store, trainer
 from app.util.inference import imagegen, nodes
 from app.util.trainer import TaskFailed
 
 log = logging.getLogger(__name__)
 
 # Welke services een taak op de node nodig heeft. Chat: het taalmodel én de beeldserver (de tools maken beelden).
-SERVICE = {"chat": ("ollama", "imagegen"), "train": ("toolkit",)}
-RUN = {"chat": sparring.run, "train": trainer.run_training}
+# Een taalmodel downloaden heeft de GPU niet nodig, maar houdt de node wel bezet tot hij klaar is.
+SERVICE = {"chat": ("ollama", "imagegen"), "train": ("toolkit",),
+           "chat_model": ("ollama",), "image_model": ("imagegen",)}
+RUN = {"chat": sparring.run, "train": trainer.run_training,
+       "chat_model": models.add_chat_model, "image_model": models.add_image_model}
 TICK_SECONDS = 2
 SERVICES_SECONDS = 60  # zo vaak kijken welke services op welke node draaien
 
@@ -41,7 +44,8 @@ def _message(task, e):
         return "De GPU-server gaf een fout. Probeer het opnieuw."
     if isinstance(e, httpx.HTTPError):
         return "De GPU-server is niet bereikbaar. Probeer het later opnieuw."
-    return {"chat": "Er kwam geen antwoord.", "train": "De training is mislukt."}[task["kind"]] + " Probeer het opnieuw."
+    return {"chat": "Er kwam geen antwoord.", "train": "De training is mislukt."}.get(
+        task["kind"], "Het model kon niet worden toegevoegd.") + " Probeer het opnieuw."
 
 
 async def _execute(task, node):
