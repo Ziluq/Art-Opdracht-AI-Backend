@@ -201,8 +201,36 @@ class SparringTest(unittest.TestCase):
         self.assertIn('"titel": "Werk 2"', sent[3]["content"])
         self.assertNotIn("Werk 3", sent[3]["content"])  # niet in de LoRA
         self.assertEqual(sent[-1]["content"], "Wat zie je?")
-        self.assertEqual([m["role"] for m in saved], ["assistant"])  # de nep-analyse wordt niet opgeslagen
+        # de nep-analyse wordt niet opgeslagen (wel het bewijs bij het antwoord)
+        self.assertNotIn("analyseer_portfolio", [m.get("tool_name") for m in saved])
         self.assertNotIn("analyseer_portfolio", [t["function"]["name"] for t in fake.chats[0]["tools"]])
+
+    def test_antwoord_zonder_beelden_krijgt_de_genoemde_werken_als_bewijs(self):
+        saved = Fake([answer("In Werk 3 en werk 1 zie ik veel blauw. Wat bedoel je daarmee?")]).run()
+        self.assertEqual([m["role"] for m in saved], ["assistant", "tool", "assistant"])  # zoals een echte aanroep
+        self.assertEqual(saved[0]["tool_calls"][0]["function"]["name"], "toon_beelden")
+        self.assertEqual([a["id"] for a in saved[1]["attachments"]], ["w1", "w3"])
+        self.assertEqual(saved[2]["content"], "In Werk 3 en werk 1 zie ik veel blauw. Wat bedoel je daarmee?")
+
+    def test_geen_titel_genoemd_dan_de_werken_van_de_lora(self):
+        saved = Fake([answer("Ik zie vaak blauw. Wat bedoel je?")]).run()
+        self.assertEqual([a["id"] for a in saved[1]["attachments"]], ["w1", "w2"])
+
+    def test_geen_extra_bewijs_als_het_er_al_is(self):
+        shown = {"role": "tool", "tool_name": "toon_beelden", "content": "",
+                 "attachments": [{"kind": "work", "id": "w1", "image": "", "label": "Werk 1"}]}
+        cases = {
+            "al getoond in het gesprek": Fake([answer("Ik zie blauw.")], messages=[shown, {"role": "user", "content": "x"}]),
+            "afwijzen": Fake([answer("Werk 1 dus niet?")], messages=[{"role": "user", "content": "Dat herken ik niet"}]),
+            "model toonde zelf": Fake([tools(call("toon_beelden", werk_ids=["w2"])), answer("Zoals Werk 1.")]),
+            "titel 'Werk 1' is geen 'Werk 12'": Fake([answer("Werk 12?")], messages=[shown, {"role": "user", "content": "x"}]),
+            "leeg portfolio": Fake([answer("Ik zie niets.")], works=[]),
+        }
+        for name, fake in cases.items():
+            with self.subTest(name):
+                saved = fake.run()
+                self.assertLessEqual(sum(m["role"] == "tool" for m in saved), 1)
+                self.assertNotIn("w1", [a["id"] for m in saved for a in m.get("attachments", [])])
 
     def test_model_ziet_de_gemaakte_beelden_maar_ze_worden_niet_opgeslagen(self):
         png = io.BytesIO()

@@ -42,7 +42,8 @@ zien wat er steeds terugkomt in het eigen werk van de student en je stelt daar v
 (niet mooi of lelijk, niet goed of fout) en je maakt geen kant-en-klaar eindresultaat.
 
 Regels:
-- Antwoord in het Nederlands, in hoogstens vier zinnen, en eindig met één open vraag.
+- Antwoord in het Nederlands, in hoogstens vier zinnen, en eindig met één open vraag. Spreek de student aan met
+  "je", nooit met "u".
 - Noem werken bij hun titel. Noem nooit id's, toolnamen of andere technische details aan de student.
 - Roep elke tool hoogstens één keer per vraag aan met dezelfde argumenten.
 - Vraagt de student om een beeld, een richting of een nieuw stuk, roep dan eerst genereer_beelden aan en antwoord
@@ -202,10 +203,8 @@ class _Turn:
         Geeft berichten voor vooraan in het gesprek; niet opgeslagen."""
         if not self.works:
             return []
-        ids = set(self.lora["dataset_id"].split(",")) if self.lora and self.lora["dataset_id"] else set()
-        works = [w for w in self.works if w["id"] in ids] or self.works
         lines = []
-        for w in works[:MAX_WORKS]:
+        for w in self.dataset()[:MAX_WORKS]:
             analysis = w["analysis"]
             if analysis is None:
                 analysis = await self._analyse(w)
@@ -219,6 +218,25 @@ class _Turn:
                 {"role": "assistant", "content": "", "tool_calls": [call]},
                 {"role": "tool", "tool_name": "analyseer_portfolio", "content": "\n".join(lines)},
                 {"role": "assistant", "content": PORTFOLIO_DONE}]
+
+    def dataset(self):
+        """De werken van de LoRA, of zonder LoRA het hele portfolio."""
+        ids = set(self.lora["dataset_id"].split(",")) if self.lora and self.lora["dataset_id"] else set()
+        return [w for w in self.works if w["id"] in ids] or self.works
+
+    async def evidence(self, answer):
+        """Bewijs bij een antwoord zonder beelden: de werken die het noemt, of als het er geen noemt en er in dit
+        gesprek nog geen werk getoond is, de werken van de LoRA. Gemeten (qwen3-vl:8b-instruct, "Wat komt er steeds
+        terug in mijn werk?", 9x): maar 5/9 keer riep het model zelf toon_beelden aan, de rest was een observatie
+        zonder bewijs. Geeft de berichten alsof het model toon_beelden had aangeroepen, of [] als er niets te tonen is.
+        shortcut: titels herkennen met een woordgrens; een titel als "De" zou overal matchen."""
+        named = [w["id"] for w in self.works if w["title"].strip() and re.search(r"(?<!\w)" + re.escape(w["title"]) + r"(?!\w)", answer, re.I)]
+        shown = any(a["kind"] == "work" for m in self.conv["messages"] for a in m.get("attachments", []))
+        ids = named or ([] if shown else [w["id"] for w in self.dataset()])
+        if not ids:
+            return []
+        call = {"function": {"name": "toon_beelden", "arguments": {"werk_ids": ids[:MAX_SHOWN]}}}
+        return [{"role": "assistant", "content": "", "tool_calls": [call]}, await self.call(call)]
 
     def seen(self, result):
         """De beelden van een tool-resultaat voor het model, zodat het ziet wat de student ziet (gemeten: zonder
@@ -325,7 +343,8 @@ async def run(task, node):
     turn = _Turn(task, node, conv)
     system = SYSTEM + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
     history = [{"role": "system", "content": system}, *await turn.portfolio(), *map(_for_model, conv["messages"])]
-    if conv["messages"] and conv["messages"][-1]["content"].startswith(REJECT):
+    rejected = bool(conv["messages"]) and conv["messages"][-1]["content"].startswith(REJECT)
+    if rejected:
         history.append({"role": "system", "content": REJECT_HINT})
     new = []
     for _ in range(MAX_ROUNDS):
@@ -348,5 +367,8 @@ async def run(task, node):
         reply = await turn.ask(history)
         content = (reply.get("content") or "").strip()
         new.append({"role": "assistant", "content": TOOL_FAILED if _fake(content) else content})
+    answer = new[-1]["content"]
+    if turn.works and not rejected and answer != TOOL_FAILED and not any(m.get("attachments") for m in new):
+        new[-1:-1] = await turn.evidence(answer)  # vóór het antwoord, zoals bij een echte aanroep
     store.add_messages(task["user_id"], conv["id"], new)
     return {"conversation_id": conv["id"]}

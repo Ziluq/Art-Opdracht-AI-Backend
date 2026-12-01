@@ -10,6 +10,8 @@
   zoeken op titel, knop Verwijderen = kies-modus, bevestigen in `ConfirmDelete` (`<dialog>`, V14),
   `Viewer` (`<dialog>`) om groot te bekijken, `Loras.jsx` eronder.
 - `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md).
+- `src/pages/Uitleg.jsx` — `#/uitleg` "Hoe het werkt" (V22): modellen van de student uit `getSettings()`, training,
+  hoe een observatie ontstaat, privacy. Teksten moeten kloppen met `sparring.py` (SYSTEM, tools, REJECT): pas ze mee aan.
 - `src/pages/Login.jsx` — inloggen / account maken, optionele 2FA-code.
 - `src/services/auth.js` — `getToken`, `login`, `register`, `logout`, `me`, `imageUrl(url)` (+`?token=`).
 - `src/services/portfolio.js` — `request()`: zet `Authorization`, bij 401 met token → `logout()` (reload).

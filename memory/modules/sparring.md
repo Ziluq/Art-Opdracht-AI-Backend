@@ -61,4 +61,10 @@ _Last updated: 2026-12-01, vaste beeldmodellen en catalogus (V20)._
   beeld, ~14 s per vraag, 1/10 antwoord met een taalfout, antwoorden gaan over wat in het beeld staat.
   `qwen3-vl:4b-instruct` 8/10, ~9 s, ~4/10 kromme zinnen ("ondervoelde binnenruimte", "de kleurkern omvat").
   8b-instruct staat op de node; `CHAT_MODEL` in .env is nog 4b (wisselen alleen met akkoord van de gebruiker).
+- V23: bewijs bij elk antwoord zonder beelden via `_Turn.evidence` (code, geen prompt): qwen3-vl:8b-instruct riep op
+  "wat komt terug" maar 5/9 keer zelf `toon_beelden` aan. Nep-aanroep wordt WEL opgeslagen (zichtbaar in de UI).
+- Live testen zonder training: maak een testaccount, upload de werken van gebruiker 13 en zet een `loras`-rij met de
+  echte sha van LoRA 2 ("Van Gogh lora"). Account verwijderen laat het bestand staan (`store.unused_shas`), maar
+  haal de rij voor de zekerheid eerst weg. Script-patroon: vraag sturen, `/api/tasks` pollen tot niets meer
+  queued/running, dan de berichten lezen. Een chat met beelden duurt ~17 s, zonder ~4 s.
 - Zwarte beelden: 5 van 52 SD 1.5-beelden uit de beeldserver waren helemaal zwart (inference-repo).

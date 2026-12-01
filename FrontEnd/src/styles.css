@@ -303,6 +303,18 @@ summary.text-link { padding-block: .75rem; }
 .home-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
 .home-thumbs img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); background: #f6f2ea; }
 .home-list { display: grid; gap: .25rem; font-size: .87rem; overflow-wrap: anywhere; }
+
+/* Hoe het werkt: leestekst, dus een smalle kolom */
+.info-page { max-width: 52rem; }
+.info-page h2 { margin-bottom: 1rem; text-wrap: balance; }
+.info-models { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin-bottom: 1rem; }
+.info-models dt { color: var(--color-muted); font-size: .69rem; font-weight: 700; letter-spacing: .105em; text-transform: uppercase; }
+.info-models dd { font-size: .87rem; line-height: 1.55; }
+.info-models .info-value { margin: .25rem 0 .5rem; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+.info-list, .info-steps { display: grid; gap: .75rem; padding-left: 1.25rem; font-size: .9rem; line-height: 1.6; }
+.info-list { list-style: disc; }
+.info-steps { list-style: decimal; }
+.info-note { margin-top: 1rem; font-size: .9rem; line-height: 1.6; }
 @media (max-width: 1100px) {
   .sparring-grid { grid-template-columns: minmax(160px, 13rem) minmax(0, 1fr); }
 }
@@ -321,7 +333,7 @@ summary.text-link { padding-block: .75rem; }
   .hero-inner { min-height: 335px; padding-block: 2.4rem; }
   .main-content { padding-block: 1.75rem 3rem; }
   .portfolio-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .styles-grid, .sparring-grid, .home-grid { grid-template-columns: minmax(0, 1fr); }
+  .styles-grid, .sparring-grid, .home-grid, .info-models { grid-template-columns: minmax(0, 1fr); }
   .conversation-list ul { max-height: 11rem; }
   .chat { height: 78dvh; }
   .chat-row, .chat-row.wide { max-width: 100%; }

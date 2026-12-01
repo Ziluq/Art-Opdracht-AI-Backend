@@ -2,6 +2,26 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V23 - 2026-12-01
+- Elke observatie krijgt bewijs (Trello "Observaties onderbouwen met eigen werk"): `app/util/sparring.py`
+  `_Turn.evidence(answer)`. Heeft een antwoord geen beelden (niet bij "Dat herken ik niet", leeg portfolio of
+  `TOOL_FAILED`), dan zet `run` er een `toon_beelden`-aanroep vóór, zoals het model zelf zou doen: de werken
+  waarvan de titel in het antwoord staat, anders de werken van de LoRA (`_Turn.dataset()`, nu ook gebruikt door
+  `portfolio()`) als er in het gesprek nog geen werk getoond is. Live gemeten (qwen3-vl:8b-instruct, LoRA "Van Gogh",
+  "Wat komt er steeds terug in mijn werk?"): voorheen 5/9 met beelden, nu 9/9.
+- `SYSTEM`: spreek de student aan met "je", nooit "u". Live: voorheen 3/14 antwoorden met "u"/"uw", nu 0/14.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_sparring` (3 nieuwe tests, falen op de oude code) en het
+  live script (7 chats + privacy + verwijderen) tegen de GPU-node.
+
+## V22 - 2026-12-01
+- Informatiepagina (Trello "Informatie pagina"): `FrontEnd/src/pages/Uitleg.jsx`, route `#/uitleg`, menu-item
+  "Hoe het werkt" in `navigation` (`App.jsx`). Vier panelen: de modellen (taal- en beeldmodel van de student uit
+  `GET /api/settings`, met link naar Instellingen), waarop ze getraind zijn, hoe een observatie ontstaat (analyse per
+  werk -> patronen -> bewijs -> open vraag -> "Dat herken ik niet"), en privacy van gesprekken. CSS `.info-*` in
+  `styles.css`; `.info-models` wordt één kolom onder 760px.
+- Check: `npm run build` in `FrontEnd/`; in Chrome op `http://[::1]:5173/#/uitleg` met een testaccount: echte
+  modelnamen, beeldmodel wisselen in Instellingen verandert de pagina, op 360px geen horizontale scroll.
+
 ## V21 - 2026-12-01
 - Sparringpartner ziet zijn eigen beelden: `app/util/sparring.py` `_Turn.seen(result)` zet de beelden van
   `genereer_beelden`/`toon_beelden` als `images` (JPEG 512px, base64) op het tool-bericht, alleen in de lopende beurt

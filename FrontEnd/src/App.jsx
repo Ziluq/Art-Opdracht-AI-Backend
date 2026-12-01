@@ -5,6 +5,7 @@ import { addChatModel, cancelTask, getChatCatalog, getSettings, listServers, lis
 import Home from './pages/Home.jsx'
 import Portfolio from './pages/Portfolio.jsx'
 import Sparring from './pages/Sparring.jsx'
+import Uitleg from './pages/Uitleg.jsx'
 import Login from './pages/Login.jsx'
 import { getToken, logout, me } from './services/auth.js'
 
@@ -12,6 +13,7 @@ const navigation = [
   ['home', 'Home'],
   ['portfolio', 'Mijn portfolio'],
   ['sparring', 'Sparringpartner'],
+  ['uitleg', 'Hoe het werkt'],
   ['instellingen', 'Instellingen'],
 ]
 const pageNames = Object.fromEntries(navigation)
@@ -302,6 +304,7 @@ function Workspace({ account }) {
         presetLoraId={kind === 'lora' ? Number(value) : undefined} />
       break
     }
+    case 'uitleg': content = <Uitleg />; break
     case 'instellingen': content = <Settings tasks={tasks} onTasksChange={refreshTasks} />; break
     default: content = <PageHeading title="Pagina niet gevonden" subtitle="Ga verder in je werkruimte."><a className="pill primary" href="#/home">Naar home</a></PageHeading>
   }

@@ -6,6 +6,6 @@
 | auth, login, token, current_user, 2fa, account verwijderen | modules/auth.md | Bearer-sessies, current_user/image_user, ?token= voor afbeeldingen, cascade-opruimen |
 | routes, api, portfolio, loras, conversations, wachtrij, scheduler, gpu-servers, /api/servers | modules/backend-api.md | /api-routes, GPU-takenwachtrij, mappen voor afbeeldingen |
 | sparringpartner, chat, tools, ollama, qwen3-vl, modelkeuze, model toevoegen, ollama pull, beeldmodel, IMAGE_MODELS, catalogus, ollama.com, instellingen, analyse, met/zonder lora, gesprekken | modules/sparring.md | Taalmodel met 3 tools, berichtformaat, GPU-wissel |
-| frontend, react, login-scherm, imageUrl, nginx, vite, routes, sparring-pagina, chat-invoer, ui-regels, home, startpagina | modules/frontend.md | React-app, login-gate, token in localStorage, proxies |
+| frontend, react, login-scherm, imageUrl, nginx, vite, routes, sparring-pagina, chat-invoer, ui-regels, home, startpagina, uitleg, informatiepagina, hoe het werkt | modules/frontend.md | React-app, login-gate, token in localStorage, proxies |
 | — | decisions.md | Project-wide conventions |
 | — | mistakes.md | Known pitfalls, log of past bugs and wrong assumptions |
