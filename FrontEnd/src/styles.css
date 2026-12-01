@@ -261,13 +261,24 @@ summary.text-link { padding-block: .75rem; }
 .tool-note > summary { color: var(--color-muted); font-weight: 500; }
 .tool-note > summary::before { content: "✓"; font-family: inherit; font-style: normal; font-size: .75rem; color: var(--color-accent); }
 .overview-card select { width: 100%; min-height: 44px; max-width: 24rem; padding: .48rem .6rem; border: 1px solid #aeb6c1; border-radius: var(--radius); background: #fff; font-size: .87rem; font-weight: 400; }
-.add-model { display: grid; gap: .4rem; margin-top: .75rem; max-width: 36rem; }
-.add-model label { display: grid; gap: .27rem; font-size: .85rem; font-weight: 600; }
+.add-model { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; margin-top: .75rem; max-width: 36rem; }
+.add-model label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .27rem; font-size: .85rem; font-weight: 600; }
 .add-model-row { display: flex; gap: .5rem; }
 .add-model input { flex: 1; min-width: 0; min-height: 44px; padding: .48rem .6rem; border: 1px solid #aeb6c1; border-radius: var(--radius); font-size: .87rem; font-weight: 400; }
 .add-model .error { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-block: 0; }
 .add-model-task { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; font-size: .85rem; }
 .add-model-task strong { overflow-wrap: anywhere; }
+/* GPU-servers op Instellingen: plat binnen het paneel, servers gescheiden door een lijn */
+.server-list { display: grid; margin-top: .5rem; }
+.server { display: grid; gap: .5rem; padding-block: 1rem; border-top: 1px solid var(--line); }
+.server:first-child { border-top: 0; }
+.server h3 { overflow-wrap: anywhere; }
+.server-meta { display: flex; flex-wrap: wrap; gap: .4rem 1rem; color: var(--color-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
+.server-services { display: flex; flex-wrap: wrap; gap: .4rem; font-size: .85rem; }
+.server-services li { padding: .2rem .55rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.server-services .off { border-color: #e6b3b3; background: #ffebeb; color: #852b2c; }
+.server-models h4 { font-size: .85rem; font-weight: 600; }
+.server-models ul, .server-models p { margin-top: .2rem; color: var(--color-muted); font-size: .85rem; overflow-wrap: anywhere; }
 .evidence { width: fit-content; min-width: min(100%, 24rem); max-width: 100%; }
 .evidence figcaption { contain: inline-size; }  /* de uitleg maakt de bubbel niet breder dan de beelden */
 .evidence-grid { display: flex; flex-wrap: wrap; gap: .6rem; }

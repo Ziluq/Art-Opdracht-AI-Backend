@@ -49,9 +49,9 @@ chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één w
 
 - **Trainen** (`app/util/trainer.py`): de gekozen werken gaan met een caption (triggerwoord, titel, beschrijving,
   tags) als dataset naar ai-toolkit. De node blijft bezet tot de LoRA in `LORA_DIR` staat en in `loras`.
-  Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`; de ai-toolkit-instellingen
-  per model staan in `trainer.TRAIN` (nu Qwen-Image-2.1 en SD 1.5, 1000 stappen). Een ander model geeft `503` op
-  `POST /api/trainings` tot het daar in staat.
+  Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`. De beeldmodellen zijn een
+  vaste lijst in `trainer.IMAGE_MODELS` (nu SD 1.5 en Qwen-Image-2.1): per model de beeldmaat en stappen om te
+  genereren en de ai-toolkit-instellingen om te trainen (1000 stappen). Een nieuw beeldmodel = daar een regel erbij.
 - **Sparringpartner** (`app/util/sparring.py`): een `chat`-taak beantwoordt de laatste vraag in een gesprek.
   Het taalmodel (`CHAT_MODEL`, standaard `qwen3-vl:8b`: ziet beelden en roept tools aan) krijgt drie tools:
   `analyseer_portfolio` (kleurpalet met Pillow + beeldbeschrijving per werk, één keer bewaard in `works.analysis`),
@@ -62,12 +62,15 @@ chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één w
 - **Modelkeuze** (`GET/PUT /api/settings`, kolom `users.chat_model`): de student kiest in Instellingen uit de
   Ollama-modellen op de nodes die `tools` én `vision` kunnen. Leeg = `CHAT_MODEL`. Staat het gekozen model niet
   (meer) op de node, dan antwoordt `CHAT_MODEL`.
-  Beeldmodel (kolom `users.image_model`): kiezen uit `IMAGE_MODEL` plus wat er op de beeldservers gedownload staat.
-  Geldt voor beelden zonder LoRA en nieuwe trainingen; een LoRA maakt beelden op zijn eigen basismodel.
-- **Model toevoegen** (`POST /api/settings/chat-models` en `/image-models`, `app/util/models.py`): elke student kan
-  het, daarna staat het voor iedereen in de lijst. Een taak in de wachtrij: `chat_model` doet `ollama pull` op de
-  node (en verwijdert het weer als het geen `tools` + `vision` kan), `image_model` maakt één testbeeld van 256x256,
-  zodat de beeldserver het Hugging Face-model meteen downloadt en controleert.
+  Beeldmodel (kolom `users.image_model`): kiezen uit `trainer.IMAGE_MODELS`; een oude keuze buiten die lijst telt
+  als `IMAGE_MODEL`. Geldt voor beelden zonder LoRA en nieuwe trainingen; een LoRA maakt beelden op zijn eigen
+  basismodel.
+- **Taalmodel toevoegen** (`POST /api/settings/chat-models`, `app/util/models.py`): elke student kan het, daarna
+  staat het voor iedereen in de lijst. Een taak `chat_model` in de wachtrij doet `ollama pull` op de node (en
+  verwijdert het weer als het geen `tools` + `vision` kan). Zoeken kan in `GET /api/settings/chat-catalog`: de
+  modellen met `vision` + `tools` van ollama.com/search, een dag gecachet in het geheugen (`ollama.library()`).
+- **GPU-servers** (`GET /api/servers`): per host de laatste servicecheck van de scheduler, de taak die er loopt en de
+  gedownloade taal- en beeldmodellen. Staat in Instellingen, voor iedereen.
 - **Berichten** in `conversations.messages`: Ollama-berichten (`role`, `content`, `tool_calls`, `tool_name`) plus
   `attachments` (`[{kind: "work"|"generation", id, image, label}]`) en `meta` (tool, prompt, seed, sterktes,
   basismodel) voor de uitleg in de frontend.
@@ -101,7 +104,7 @@ Vul daarna `.env` in:
 | `MFA_ENCRYPTION_KEY` | Fernet-sleutel voor 2FA-geheimen; eenmalig maken, daarna niet meer wijzigen |
 | `CHAT_MODEL` | Standaard Ollama-model van de sparringpartner (standaard `qwen3-vl:8b`). Moet tools en beelden ondersteunen. Een student kan in Instellingen een ander geschikt model kiezen |
 | `INFERENCE_PORT` | Poort van de beeldserver op de nodes (standaard 8000). Bv. 8001 als backend en GPU-stack op één machine draaien |
-| `IMAGE_MODEL`, `IMAGE_SIZE`, `IMAGE_STEPS` | Het standaard-beeldmodel (een student kan in Instellingen een ander kiezen): LoRA's trainen erop en beelden komen eruit (standaard `Qwen/Qwen-Image-2.1`, `1024x1024`, 30). Kleiner voor een kleine GPU, bv. `stable-diffusion-v1-5/stable-diffusion-v1-5`, `512x512`, 20. Een LoRA van vóór een modelwissel blijft op zijn eigen basismodel genereren |
+| `IMAGE_MODEL` | Het standaard-beeldmodel (een student kan in Instellingen een ander kiezen): `stable-diffusion-v1-5/stable-diffusion-v1-5` (standaard, 512x512) of `Qwen/Qwen-Image-2.1` (1024x1024, 24 GB GPU). Moet in `trainer.IMAGE_MODELS` staan, anders start de backend niet. Een LoRA van vóór een modelwissel blijft op zijn eigen basismodel genereren |
 
 **Alles op één machine (getest met een RX 7800 XT, 16 GB):** de GPU-stack uit de inference-repo met
 `PORT=8001 docker compose -f compose.amd.yaml --profile wsl up -d`, dan hier `docker compose up -d --build` met

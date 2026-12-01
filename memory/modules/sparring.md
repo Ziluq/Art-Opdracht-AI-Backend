@@ -20,6 +20,9 @@
 - Analyse per werk een keer (vision-call met `format="json"`), daarna uit `works.analysis`.
 
 ## Notes / gotchas
+- Standaardmodel (V18): `scheduler.prepare` pullt `CHAT_MODEL` als Ollama op een node net bereikbaar wordt; de node
+  krijgt dan geen taken (`_preparing`). Niet zichtbaar in de UI: de chat staat gewoon op "plek 1". Test:
+  `tests/test_default_model.py` (git add -f).
 - Leeg portfolio: `EMPTY_PORTFOLIO` achter `SYSTEM` (V13), anders verzint het model kleuren/stijl. Een toolnaam
   in het antwoord wordt `TOOL_FAILED`. Zonder LoRA wordt elke sterkte 0 (geen fout meer).
 - De knop "Dat herken ik niet" stuurt een vaste tekst; `run` herkent `REJECT` en voegt `REJECT_HINT` als laatste
@@ -30,15 +33,32 @@
   vraag ~40 s door laden). `qwen3-vl:8b-instruct` is mogelijk sneller (MO-04), niet getest.
 - De beeldserver accepteert LoRA-scale 0..4, niet negatief; wij begrenzen op 2.
 - Ollama's standaardcontext is te klein voor 30 analyses, daarom `OPTIONS = {"num_ctx": 16384}`.
-- Beeldmodel (V17): `store.image_model(user)` of `trainer.BASE_MODEL`, voor beelden zonder LoRA en nieuwe trainingen
-  (in de trainingspayload als `base_model`). Met LoRA altijd `lora["base_model"]`.
-- Modellen toevoegen (V17, `app/util/models.py`): taken `chat_model` (ollama pull, ongeschikt = weer weg) en `image_model`
-  (één testbeeld 256x256 = downloaden + controleren). Lijsten = wat er op de nodes staat, geen tabel.
-  Een pull houdt de node bezet: chats wachten zolang. Pull alleen op de node die de taak draait (shortcut).
+- Beeldmodel (V20): vaste lijst `trainer.IMAGE_MODELS` (label, size, steps, train). `trainer.chosen_model(user)` =
+  keuze of `BASE_MODEL` (ook als de keuze niet in de lijst staat), voor beelden zonder LoRA en nieuwe trainingen
+  (payload `base_model`). Met LoRA altijd `lora["base_model"]`; maat/stappen via `trainer.generate_params(model)`.
+- Taalmodel toevoegen (V17, `app/util/models.py`): taak `chat_model` (ollama pull, ongeschikt = weer weg). Lijst =
+  wat er op de nodes staat, geen tabel. Een pull houdt de node bezet. Pull alleen op de node die de taak draait.
+  Zoeklijst (V20): `ollama.library()` = ollama.com/search (vision+tools) uitgelezen, 24 u in het geheugen; zonder
+  header `HX-Request: true` geeft `page=2` een 303 naar pagina 1. Beeldmodel toevoegen bestaat niet meer.
 - Modelkeuze: `_Turn.model` = `store.chat_model(user)` of `CHAT_MODEL`; 404 op het gekozen model -> nog een keer met
   `CHAT_MODEL`. Lijst in Instellingen = `ollama.chat_models()` (capabilities `tools` + `vision`).
+- V21: beelden van tools gaan als `images` op het tool-bericht mee naar het model (`_Turn.seen`, alleen in de beurt
+  zelf). Zonder beschreef het 9/10 keer zijn eigen prompt. Ollama accepteert `images` op role `tool`.
+- V21: het portfolio staat als nep tool-aanroep `analyseer_portfolio` + resultaat vooraan (`_Turn.portfolio`), niet
+  in de systeemprompt: daar praatte het model erover en maakte het 0/10 beelden; zo 7/10. Het is geen tool meer.
+- Meetscripts (scratchpad, niet in git): eerste stap per promptvariant 10x is snel (~5 s per keer); de hele lus met
+  nep-store en nep-beeld laat de tool-volgorde zien. Een nepbeeld dat niet bij de prompt past test "ziet het beeld"
+  alleen zonder portfolio-context, met context vertrouwt het model zijn prompt meer.
+- De beeldserver gaf 1 van 11 SD 1.5-beelden helemaal zwart terug (LoRA-sterkte 1), vermoedelijk NSFW-filter of
+  fp16. Zit in de inference-repo, niet hier.
 - Getest 2026-11-30 op een RX 7800 XT: `qwen3-vl:2b` en `2b-instruct` roepen geen tools aan en verzinnen
   werktitels. `qwen3-vl:4b-instruct` is het kleinste dat de tools gebruikt (~20-30 s per vraag met beelden).
   Het praat soms over "de student" in de derde persoon en toont niet altijd uit zichzelf bewijs.
 
-_Last updated: 2026-11-30, modellen toevoegen (V17)._
+_Last updated: 2026-12-01, vaste beeldmodellen en catalogus (V20)._
+
+- Vergelijking 2026-12-01 (V21-code, LoRA "Van Gogh", 2 vragen x 5, echte beelden): `qwen3-vl:8b-instruct` 10/10 een
+  beeld, ~14 s per vraag, 1/10 antwoord met een taalfout, antwoorden gaan over wat in het beeld staat.
+  `qwen3-vl:4b-instruct` 8/10, ~9 s, ~4/10 kromme zinnen ("ondervoelde binnenruimte", "de kleurkern omvat").
+  8b-instruct staat op de node; `CHAT_MODEL` in .env is nog 4b (wisselen alleen met akkoord van de gebruiker).
+- Zwarte beelden: 5 van 52 SD 1.5-beelden uit de beeldserver waren helemaal zwart (inference-repo).

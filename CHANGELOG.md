@@ -2,6 +2,56 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V21 - 2026-12-01
+- Sparringpartner ziet zijn eigen beelden: `app/util/sparring.py` `_Turn.seen(result)` zet de beelden van
+  `genereer_beelden`/`toon_beelden` als `images` (JPEG 512px, base64) op het tool-bericht, alleen in de lopende beurt
+  (niet opgeslagen). Gemeten met een beeld dat niet bij de prompt past: zonder beschreef het model 9/10 keer zijn
+  eigen prompt, met 9/10 keer het beeld. Tool-tekst en regel in `SYSTEM`: het zijn jouw beelden, niet het werk van
+  de student. Aanleiding: gesprek e19e7c32 vroeg naar "tijdsverlies" bij een klok die niet in het beeld stond.
+- Portfolio altijd bekend: `_Turn.portfolio()` zet de analyse vooraan in het gesprek als al gedane tool-aanroep
+  (`PORTFOLIO_ASK` -> tool_call `analyseer_portfolio` -> tool-resultaat -> `PORTFOLIO_DONE`), niet opgeslagen. De
+  tool `analyseer_portfolio` is weg uit `TOOLS` (staat nog in `TOOL_AS_TEXT`). Nieuwe regel: bij een vraag om een
+  beeld, richting of nieuw stuk eerst `genereer_beelden`; werkvorm "Verder bouwen op eerder werk".
+  Gemeten (qwen3-vl:4b-instruct, 2 vragen, 10x eerste stap): oude tool 3/10 een beeld en nooit analyse + beeld;
+  portfolio in de systeemprompt 0/10; als al gedane analyse 7/10. Hele lus: 8/10 + 4/6 met echte beelden, met
+  echte werktitels (voorheen verzonnen, bv. "Stille Nacht, Gele Vlag").
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_sparring` (nep-analyse vooraan, beelden naar het model).
+
+## V20 - 2026-12-01
+- Beeldmodellen zijn een vaste lijst: `app/util/trainer.py` `IMAGE_MODELS` (SD 1.5: 512x512, 20 stappen; Qwen-Image
+  2.1: 1024x1024, 30 stappen) met per model `label`, `size`, `steps` en `train` (ai-toolkit-tuple, was `TRAIN`).
+  `generate_params(model)` vervangt `GENERATE`; `chosen_model(user_id)` = keuze uit Instellingen of `BASE_MODEL` als
+  die niet in de lijst staat. `IMAGE_MODEL` moet in de lijst staan (anders `RuntimeError` bij start);
+  `IMAGE_SIZE`/`IMAGE_STEPS` vervallen. Reden: een LoRA trainen vraagt per model eigen instellingen.
+- "Beeldmodel toevoegen" weg: `models.add_image_model`/`IMAGE_ERRORS`, taaksoort `image_model` in `scheduler`,
+  `POST /api/settings/image-models`. `GET /api/settings` geeft `image_models: [{id, label}]`, geen
+  `trainable_image_models` meer; `PUT` met een beeldmodel buiten de lijst = 422. `POST /api/trainings` geen 503 meer.
+- Zoeken bij taalmodel toevoegen: `ollama.library()` leest ollama.com/search?c=vision&c=tools&page=N (header
+  `HX-Request: true`, anders stuurt de site terug naar pagina 1), slaat `cloud`-modellen over, geeft `naam:maat`,
+  een dag gecachet in het geheugen. Route `GET /api/settings/chat-catalog`. Frontend `AddModel` krijgt
+  `suggestions` als native `<datalist>` (zonder al gedownloade modellen).
+- GPU-servers: `GET /api/servers` (status uit `store.services()`, lopende taak, modellen via `ollama.models` en
+  `imagegen.models` alleen als die service aan stond, max. 10 s). Frontend `Servers` + `ModelList` in `App.jsx`,
+  CSS `.server*`. `.add-model` + label kregen `grid-template-columns: minmax(0, 1fr)`: op 360px stak de knop 5px uit.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_conversations tests.test_sparring tests.test_library tests.test_default_model`
+  en in Chrome op `#/instellingen`: 45 modellen in de dropdown, Qwen-Image kiezen = "Opgeslagen", serverpaneel
+  toont de echte node.
+
+## V19 - 2026-12-01
+- LoRA-training op SD 1.5 crashte vóór stap 1 met "text input must be of type `str`". ai-toolkit maakt eerst een
+  baseline-sample en gebruikt dan `sample.neg` als negatieve prompt; de standaard daarvan is `False`, wat de
+  CLIP-tokenizer weigert. `_job_config` in `app/util/inference/toolkit.py` geeft nu `"neg": ""` mee.
+- Check: testjob (20 stappen, dataset van taak 22) via `toolkit.train` op de GPU-node: status `completed`,
+  baseline-sample zonder fout, `fixtest-neg.safetensors` gemaakt; daarna opgeruimd.
+
+## V18 - 2026-12-01
+- Standaardtaalmodel (`CHAT_MODEL`) komt vanzelf op een GPU-node: `app/util/scheduler.py` `prepare(old, new)`
+  ziet na elke servicecheck welke nodes Ollama net bereikbaar hebben (eerste verbinding of weer terug) en start
+  `_ensure_chat_model(host)`: `ollama.models` checken, ontbreekt het dan `ollama.pull`. Zolang staat de host in
+  `_preparing` en slaat `tick()` hem over, zodat chats wachten in plaats van te falen met "Het taalmodel staat nog
+  niet op de GPU-server". Fout bij downloaden: alleen in de log. Aanleiding: nieuwe GPU-pc met lege Ollama.
+- Check: `python -m unittest tests.test_default_model`
+
 ## V17 - 2026-11-30
 - Modellen toevoegen in Instellingen, voor iedereen. `POST /api/settings/chat-models` (Ollama-naam) en
   `POST /api/settings/image-models` (Hugging Face `eigenaar/naam`) zetten een taak `chat_model`/`image_model` in

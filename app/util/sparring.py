@@ -45,9 +45,12 @@ Regels:
 - Antwoord in het Nederlands, in hoogstens vier zinnen, en eindig met één open vraag.
 - Noem werken bij hun titel. Noem nooit id's, toolnamen of andere technische details aan de student.
 - Roep elke tool hoogstens één keer per vraag aan met dezelfde argumenten.
+- Vraagt de student om een beeld, een richting of een nieuw stuk, roep dan eerst genereer_beelden aan en antwoord
+  pas daarna. Beschrijf nooit alleen in woorden wat je zou kunnen maken.
 - Onderbouw elke observatie met bewijs: laat werk uit het portfolio zien (toon_beelden) of maak beelden
   (genereer_beelden). Zeg niets over het werk zonder dat bewijs.
-- Roep analyseer_portfolio aan voordat je iets over patronen zegt, en noem alleen wat in die analyse staat.
+- Na genereer_beelden en toon_beelden zie je de beelden zelf. Ga uit van wat je echt in die beelden ziet, niet van
+  je prompt. Beelden van genereer_beelden heb jij gemaakt: noem ze nooit het werk van de student.
 - Wees uitdagend maar veilig: breng wat je ziet als observatie ("ik zie vaak ..."), nooit als kritiek.
 - Wijst de student een observatie af ("dat herken ik niet"), dan heeft de student daar recht op. Herhaal of
   verdedig je observatie niet en zeg niet dat het toch in het werk zit. Erken het kort en vraag wat de student
@@ -56,12 +59,21 @@ Regels:
   context bij het idee hoort.
 
 Werkvormen:
-- Patronen benoemen: analyseer_portfolio, daarna toon_beelden met de werken waarin het patroon zit.
+- Patronen benoemen: toon_beelden met de werken uit het portfolio waarin het patroon zit.
 - Stijl uitvergroten: genereer_beelden met sterktes [1.5] of [2], zodat gewoontes overdreven zichtbaar worden.
 - Met en zonder LoRA: genereer_beelden met sterktes [0, 1], dus dezelfde prompt en seed.
-- Ruimte laten zien: genereer_beelden met een prompt over iets wat níet in het portfolio zit.
+- Ruimte laten zien: genereer_beelden met een onderwerp, kleur of techniek die níet in het portfolio staat.
+- Verder bouwen op eerder werk: genereer_beelden met onderwerpen en kleuren die wél in het portfolio staan.
 - Idee onderzoeken: genereer_beelden voor een paar varianten van het idee.
 Schrijf de prompt voor genereer_beelden in het Engels."""
+
+# Het portfolio gaat als al gedane analyse vooraan in het gesprek (een nep tool-aanroep + resultaat). Gemeten met
+# qwen3-vl:4b-instruct op "laat een richting zien" / "maak een nieuw stuk", 10x de eerste stap:
+#   analyse als tool die het model zelf aanroept: 3/10 een beeld, en nooit analyse én beeld (verzon dan titels)
+#   portfolio in de systeemprompt (voor of na de regels, kort of lang): 0/10, het ging erover praten
+#   portfolio als al gedane analyse: 7/10, met echte titels. Een tool-aanroep in het gesprek zet het model aan tot meer.
+PORTFOLIO_ASK = "Bekijk mijn portfolio."
+PORTFOLIO_DONE = "Ik heb je portfolio bekeken."
 
 # De knop "Dat herken ik niet" (SP-04). Een 8B-model verdedigt zich anders vaak; een instructie vlak voor het
 # antwoord volgt het wel. Alleen voor deze beurt, niet opgeslagen.
@@ -88,12 +100,6 @@ DESCRIBE = (
 
 TOOLS = [
     {"type": "function", "function": {
-        "name": "analyseer_portfolio",
-        "description": "Analyseert de werken waarop de LoRA van de student getraind is (zonder LoRA: het hele "
-                       "portfolio). Geeft per werk id, titel, kleurpalet, kleur, textuur, onderwerp en compositie.",
-        "parameters": {"type": "object", "properties": {}},
-    }},
-    {"type": "function", "function": {
         "name": "genereer_beelden",
         "description": "Maakt één beeld per LoRA-sterkte, met dezelfde prompt en seed, en zet ze naast elkaar in "
                        "het gesprek. Sterkte 0 = zonder LoRA, 1 = de stijl van de student, 1.5 tot 2 = uitvergroot.",
@@ -108,7 +114,7 @@ TOOLS = [
         "description": "Zet werken uit het portfolio naast elkaar in het gesprek, als bewijs bij een observatie.",
         "parameters": {"type": "object", "required": ["werk_ids"], "properties": {
             "werk_ids": {"type": "array", "items": {"type": "string"},
-                         "description": f"1 tot {MAX_SHOWN} id's uit analyseer_portfolio"},
+                         "description": f"1 tot {MAX_SHOWN} id's uit het portfolio in je instructies"},
         }},
     }},
 ]
@@ -117,7 +123,8 @@ TOOLS = [
 # was. Een toolnaam hoort nooit bij de student: zo'n antwoord wordt TOOL_FAILED. Geen tweede poging, want een extra
 # instructie achteraan gaf 0/10 tool-aanroepen. Beloftes ("ik maak een beeld") herkennen gaf valse alarmen op
 # aanbiedingen ("dan maak ik beelden voor je"), en met EMPTY_PORTFOLIO in de systeemprompt kwamen ze niet meer voor.
-TOOL_AS_TEXT = re.compile(r"\b(" + "|".join(t["function"]["name"] for t in TOOLS) + r")\b", re.IGNORECASE)
+TOOL_AS_TEXT = re.compile(r"\b(" + "|".join([t["function"]["name"] for t in TOOLS] + ["analyseer_portfolio"]) + r")\b",
+                          re.IGNORECASE)
 TOOL_FAILED = "Dat lukte me nu niet. Wil je het nog een keer vragen?"
 
 
@@ -163,7 +170,7 @@ class _Turn:
         self.lora = store.get_lora(self.user_id, conv["lora_id"]) if conv["lora_id"] else None
         self.works = store.list_works(self.user_id)
         self.model = store.chat_model(self.user_id) or CHAT_MODEL  # gekozen in Instellingen
-        self.image_model = store.image_model(self.user_id) or trainer.BASE_MODEL
+        self.image_model = trainer.chosen_model(self.user_id)
         self.on_gpu = None
         self.done = set()  # tool-aanroepen in deze beurt: het model herhaalt zich soms
 
@@ -189,23 +196,43 @@ class _Turn:
                 log.warning("Ollama %s: %s, nog een keer", e.response.status_code, e.response.text[:300])
                 await asyncio.sleep(RETRY_SECONDS)
 
-    # --- de tools: geven (tekst voor het model, bijlagen, meta voor de UI)
-
-    async def analyseer_portfolio(self):
+    async def portfolio(self):
+        """De analyse van het werk als al gedane tool-aanroep (zie PORTFOLIO_ASK): de werken van de LoRA (zonder
+        LoRA: het hele portfolio). Een werk wordt één keer geanalyseerd, daarna komt het uit works.analysis.
+        Geeft berichten voor vooraan in het gesprek; niet opgeslagen."""
+        if not self.works:
+            return []
         ids = set(self.lora["dataset_id"].split(",")) if self.lora and self.lora["dataset_id"] else set()
         works = [w for w in self.works if w["id"] in ids] or self.works
-        if not works:
-            raise ToolError("het portfolio is leeg: vraag de student eerst werk toe te voegen")
-        result = []
+        lines = []
         for w in works[:MAX_WORKS]:
             analysis = w["analysis"]
             if analysis is None:
                 analysis = await self._analyse(w)
                 store.set_work_analysis(self.user_id, w["id"], analysis)
-            result.append({"id": w["id"], "titel": w["title"], "medium": w["medium"], "tags": w["tags"],
-                           "beschrijving_student": w["description"], **analysis})
-        content = json.dumps(result, ensure_ascii=False)
-        return content, [], {"werken": [w["titel"] for w in result], "lora": self.lora and self.lora["name"]}
+            # Zonder hex-palet (het model gebruikt de kleurwoorden) en zonder lege velden.
+            work = {"id": w["id"], "titel": w["title"], "medium": w["medium"], "tags": w["tags"],
+                    "beschrijving_student": w["description"], **analysis}
+            lines.append(json.dumps({k: v for k, v in work.items() if v and k != "palet"}, ensure_ascii=False))
+        call = {"function": {"name": "analyseer_portfolio", "arguments": {}}}
+        return [{"role": "user", "content": PORTFOLIO_ASK},
+                {"role": "assistant", "content": "", "tool_calls": [call]},
+                {"role": "tool", "tool_name": "analyseer_portfolio", "content": "\n".join(lines)},
+                {"role": "assistant", "content": PORTFOLIO_DONE}]
+
+    def seen(self, result):
+        """De beelden van een tool-resultaat voor het model, zodat het ziet wat de student ziet (gemeten: zonder
+        beschreef het 9/10 keer zijn eigen prompt in plaats van het beeld).
+        shortcut: alleen in de beurt zelf; in latere beurten staat er weer alleen tekst, anders groeit elke vraag."""
+        images = []
+        for a in result["attachments"]:
+            try:
+                images.append(_jpeg_b64(self.image_dir / a["image"].rsplit("/", 1)[1]))
+            except OSError:
+                log.warning("beeld %s niet mee naar het model", a["image"])
+        return {"images": images} if images else {}
+
+    # --- de tools: geven (tekst voor het model, bijlagen, meta voor de UI)
 
     async def _analyse(self, work):
         path = self.image_dir / work["image"].rsplit("/", 1)[1]
@@ -239,7 +266,7 @@ class _Turn:
         attachments = []
         for s in scales:
             loras = [(lora["sha256"], s)] if s else []
-            [png, *_] = await imagegen.generate(self.node, model, text, loras=loras, seed=seed, **trainer.GENERATE)
+            [png, *_] = await imagegen.generate(self.node, model, text, loras=loras, seed=seed, **trainer.generate_params(model))
             gen_id = uuid.uuid4().hex
             (self.image_dir / f"{gen_id}.png").write_bytes(png)
             image = f"/api/portfolio/images/{gen_id}.png"
@@ -251,7 +278,8 @@ class _Turn:
             })
             label = f"LoRA {s:g}".replace(".", ",") if s else "Zonder LoRA"
             attachments.append({"kind": "generation", "id": gen_id, "image": image, "label": label})
-        content = f"{len(scales)} beeld(en) gemaakt met seed {seed}, sterktes {scales}. De student ziet ze naast elkaar."
+        content = (f"{len(scales)} beeld(en) gemaakt met seed {seed}, sterktes {scales}. De student ziet ze naast "
+                   "elkaar en jij ziet ze hierbij. Jij hebt ze gemaakt; het is geen werk van de student.")
         meta = {"prompt": prompt, "seed": seed, "sterktes": scales, "basismodel": model,
                 "lora": lora and lora["name"]}
         return content, attachments, meta
@@ -260,7 +288,7 @@ class _Turn:
         works = {w["id"]: w for w in self.works}
         chosen = [works[i] for i in dict.fromkeys(map(str, werk_ids)) if i in works][:MAX_SHOWN]
         if not chosen:
-            raise ToolError("geen van deze id's staat in het portfolio, gebruik id's uit analyseer_portfolio")
+            raise ToolError("geen van deze id's staat in het portfolio, gebruik id's uit het portfolio in je instructies")
         attachments = [{"kind": "work", "id": w["id"], "image": w["image"], "label": w["title"]} for w in chosen]
         titles = [w["title"] for w in chosen]
         return "Getoond: " + ", ".join(titles), attachments, {"werken": titles}
@@ -296,7 +324,7 @@ async def run(task, node):
         raise TaskFailed("Dit gesprek bestaat niet meer.")
     turn = _Turn(task, node, conv)
     system = SYSTEM + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
-    history = [{"role": "system", "content": system}, *map(_for_model, conv["messages"])]
+    history = [{"role": "system", "content": system}, *await turn.portfolio(), *map(_for_model, conv["messages"])]
     if conv["messages"] and conv["messages"][-1]["content"].startswith(REJECT):
         history.append({"role": "system", "content": REJECT_HINT})
     new = []
@@ -314,7 +342,7 @@ async def run(task, node):
             break
         for call in msg["tool_calls"]:
             result = await turn.call(call)
-            history.append(_for_model(result))
+            history.append({**_for_model(result), **turn.seen(result)})
             new.append(result)
     else:  # nog steeds tools aan het aanroepen: nu een antwoord zonder tools
         reply = await turn.ask(history)

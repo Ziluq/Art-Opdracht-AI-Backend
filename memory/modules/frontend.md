@@ -2,7 +2,7 @@
 
 ## Where things live
 - `src/App.jsx` — `App` = login-gate (token → `me()` → `Workspace`); hash-routes `#/home` (standaard), `#/portfolio[/loras]`,
-  `#/sparring[/<gesprek>|/lora/<id>]`, `#/instellingen` (`Settings` + `Models`: taal- en beeldmodel kiezen, `AddModel` = model toevoegen als taak; lijsten herladen als zo'n taak klaar is). Geen detailpagina meer (V4). Pollt `/api/tasks` zolang er iets loopt.
+  `#/sparring[/<gesprek>|/lora/<id>]`, `#/instellingen` (`Settings` + `Models`: taal- en beeldmodel kiezen, `AddModel` = taalmodel toevoegen als taak, met `<datalist>` uit `/api/settings/chat-catalog`; beeldmodel = vaste lijst met labels; `Servers` = GPU-serverpaneel; lijsten herladen als zo'n taak klaar is). Geen detailpagina meer (V4). Pollt `/api/tasks` zolang er iets loopt.
 - `src/pages/Home.jsx` — startpagina: hero + 3 kaarten (portfolio, LoRA's, laatste gesprek). Haalt zelf
   `listLoras`/`listConversations` op; werken en taken komen uit `Workspace`.
 - `#/portfolio/loras`: `App` scrolt na de routewissel naar `#loras` i.p.v. naar boven.

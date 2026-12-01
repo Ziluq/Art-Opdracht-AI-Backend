@@ -6,12 +6,15 @@ kunnen (firewall/VPN).
 
 import asyncio
 import json
-import os
+import logging
+import re
+import time
 
 import httpx
 
 from app.util.inference.imagegen import HOSTS, NODES
 
+log = logging.getLogger(__name__)
 PORT = 11434
 
 client = httpx.AsyncClient(timeout=300)  # eerste vraag laadt het model, dat duurt even
@@ -55,6 +58,50 @@ async def chat_models(node):
     names = await models(node)
     ok = await asyncio.gather(*(suitable(node, m) for m in names))
     return [m for m, good in zip(names, ok) if good]
+
+
+LIBRARY_URL = "https://ollama.com/search?c=vision&c=tools&page={}"  # alleen modellen met beelden én tools
+LIBRARY_SECONDS = 24 * 3600
+LIBRARY_PAGES = 30  # noodrem als ollama.com nooit een lege pagina geeft
+_library = (0.0, [])  # (wanneer opgehaald, namen)
+
+
+def _parse_library(html):
+    """Namen met maat uit een zoekpagina van ollama.com, bv. ["qwen3-vl:4b", "qwen3-vl:8b"]. Geen maat-tag = kale
+    naam; modellen met tag "cloud" draaien niet op onze GPU en slaan we over."""
+    names = []
+    for block in html.split('href="/library/')[1:]:
+        name, block = block.split('"', 1)[0], block.split("</a>", 1)[0]
+        if ">cloud<" in block:
+            continue
+        sizes = re.findall(r"bg-\[#ddf4ff\][^>]*>\s*([\w.-]+)\s*<", block)
+        names += [f"{name}:{s}" for s in sizes] or [name]
+    return names
+
+
+async def library():
+    """Taalmodellen uit de Ollama-bibliotheek die de sparringpartner kan gebruiken, een dag gecachet.
+    shortcut: HTML van ollama.com uitlezen (er is geen API); verandert de opmaak, dan wordt de lijst leeg en blijft
+    toevoegen met de hand werken. Mislukt ophalen: de vorige lijst."""
+    global _library
+    fetched, names = _library
+    if time.monotonic() - fetched < LIBRARY_SECONDS and names:
+        return names
+    found = []
+    try:
+        for page in range(1, LIBRARY_PAGES + 1):
+            # Zonder HX-Request stuurt ollama.com elke pagina na de eerste terug naar pagina 1.
+            r = await client.get(LIBRARY_URL.format(page), headers={"HX-Request": "true"}, timeout=20)
+            r.raise_for_status()
+            new = _parse_library(r.text)
+            if not new:
+                break
+            found += new
+    except httpx.HTTPError as e:
+        log.warning("Ollama-bibliotheek niet opgehaald: %s", e)
+        return names
+    _library = (time.monotonic(), list(dict.fromkeys(found)))
+    return _library[1]
 
 
 async def pull(node, model, progress):

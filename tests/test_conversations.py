@@ -15,7 +15,8 @@ from main import app
 
 PASSWORD = "Test-wachtwoord-123!"
 MODELS = ["qwen3-vl:2b", "qwen3-vl:2b-instruct"]
-IMAGES = sorted({trainer.BASE_MODEL, "eigen/beeldmodel"})
+IMAGES = [{"id": trainer.SD15, "label": "Stable Diffusion 1.5"}, {"id": "Qwen/Qwen-Image-2.1", "label": "Qwen-Image 2.1"}]
+QWEN = "Qwen/Qwen-Image-2.1"
 
 
 class ConversationsTest(unittest.TestCase):
@@ -23,7 +24,6 @@ class ConversationsTest(unittest.TestCase):
         with (
             patch("app.scheduler.run", new=AsyncMock()),
             patch("app.routes.ai._chat_models", new=AsyncMock(return_value=MODELS)),
-            patch("app.routes.ai._image_models", new=AsyncMock(return_value=IMAGES)),
             TestClient(app) as client,
         ):
             headers = []
@@ -64,8 +64,7 @@ class ConversationsTest(unittest.TestCase):
                 start = client.get("/api/settings", headers=a).json()
                 self.assertEqual(start, {"chat_model": None, "default_chat_model": sparring.CHAT_MODEL,
                                          "chat_models": MODELS, "image_model": None,
-                                         "default_image_model": trainer.BASE_MODEL, "image_models": IMAGES,
-                                         "trainable_image_models": list(trainer.TRAIN)})
+                                         "default_image_model": trainer.BASE_MODEL, "image_models": IMAGES})
                 saved = client.put("/api/settings", headers=a, json={"chat_model": "qwen3-vl:2b-instruct"})
                 self.assertEqual(saved.json()["chat_model"], "qwen3-vl:2b-instruct")
                 self.assertEqual(client.get("/api/settings", headers=a).json()["chat_model"], "qwen3-vl:2b-instruct")
@@ -77,11 +76,16 @@ class ConversationsTest(unittest.TestCase):
 
                 # Beeldmodel: kiezen laat het taalmodel staan, alleen uit de lijst, per account.
                 client.put("/api/settings", headers=a, json={"chat_model": "qwen3-vl:2b"})
-                saved = client.put("/api/settings", headers=a, json={"image_model": "eigen/beeldmodel"}).json()
-                self.assertEqual((saved["image_model"], saved["chat_model"]), ("eigen/beeldmodel", "qwen3-vl:2b"))
+                saved = client.put("/api/settings", headers=a, json={"image_model": QWEN}).json()
+                self.assertEqual((saved["image_model"], saved["chat_model"]), (QWEN, "qwen3-vl:2b"))
                 self.assertIsNone(client.get("/api/settings", headers=b).json()["image_model"])
                 self.assertEqual(client.put("/api/settings", headers=a, json={"image_model": "niet/hier"}).status_code, 422)
-                self.assertEqual(client.get("/api/settings", headers=a).json()["image_model"], "eigen/beeldmodel")
+                self.assertEqual(client.get("/api/settings", headers=a).json()["image_model"], QWEN)
+                # Een nieuwe training legt het gekozen beeldmodel vast.
+                user_a = client.get("/auth/me", headers=a).json()["id"]
+                self.assertEqual(trainer.chosen_model(user_a), QWEN)
+                store.set_image_model(user_a, "oud/model-van-v17")  # oude keuze buiten de lijst: de standaard
+                self.assertEqual(trainer.chosen_model(user_a), trainer.BASE_MODEL)
 
                 # Model toevoegen: een taak in de wachtrij; wat er al is of al komt geeft 409, rare namen 422.
                 added = client.post("/api/settings/chat-models", headers=a, json={"name": "nieuw-model"})
@@ -91,13 +95,34 @@ class ConversationsTest(unittest.TestCase):
                 self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "qwen3-vl:2b"}).status_code, 409)
                 self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "x; rm -rf /"}).status_code, 422)
                 self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "evil.host/a/b:1"}).status_code, 422)
-                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "eigen/beeldmodel"}).status_code, 409)
-                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "zonder-eigenaar"}).status_code, 422)
-                img = client.post("/api/settings/image-models", headers=b, json={"name": "nog/een-model"})
-                self.assertEqual((img.status_code, img.json()["kind"]), (202, "image_model"))
-                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "nog/een-model"}).status_code, 409)
-                self.assertEqual(client.post("/api/settings/image-models", json={"name": "a/b"}).status_code, 401)
+                # Beeldmodellen toevoegen bestaat niet meer: die lijst staat vast in de code.
+                self.assertIn(client.post("/api/settings/image-models", headers=a, json={"name": "nog/een-model"}).status_code, (404, 405))
                 self.assertEqual(client.get("/api/settings").status_code, 401)
+
+                # Catalogus om taalmodellen uit te zoeken.
+                with patch("app.routes.ai.ollama.library", new=AsyncMock(return_value=["qwen3-vl:4b"])):
+                    self.assertEqual(client.get("/api/settings/chat-catalog", headers=a).json(), ["qwen3-vl:4b"])
+                self.assertEqual(client.get("/api/settings/chat-catalog").status_code, 401)
+
+                # Servers: status van de laatste check, de lopende taak, en modellen alleen van wat aan stond.
+                hosts = ["http://10.9.9.1", "http://10.9.9.2"]
+                checks = [{"host": hosts[0], "imagegen": True, "ollama": True, "toolkit": False, "checked_at": "2026-12-01T13:00:00Z"},
+                          {"host": hosts[1], "imagegen": False, "ollama": False, "toolkit": False, "checked_at": "2026-12-01T13:00:00Z"}]
+                chat_models = AsyncMock(return_value=["qwen3-vl:4b", "a:1b"])
+                with (
+                    patch("app.routes.ai.imagegen.HOSTS", hosts), patch("app.routes.ai.imagegen.NODES", range(2)),
+                    patch("app.routes.ai.store.services", return_value=checks),
+                    patch("app.routes.ai.store.tasks", return_value=[{"host": hosts[0], "kind": "train"}]),
+                    patch("app.routes.ai.ollama.models", new=chat_models),
+                    patch("app.routes.ai.imagegen.models", new=AsyncMock(return_value=[trainer.SD15])),
+                ):
+                    one, two = client.get("/api/servers", headers=a).json()
+                self.assertEqual(one, {"host": hosts[0], "checked_at": "2026-12-01T13:00:00Z", "imagegen": True,
+                                       "ollama": True, "toolkit": False, "task": "train",
+                                       "chat_models": ["a:1b", "qwen3-vl:4b"], "image_models": [trainer.SD15]})
+                self.assertEqual((two["task"], two["chat_models"], two["image_models"], two["ollama"]), (None, [], [], False))
+                chat_models.assert_awaited_once_with(0)  # host 2 stond uit: niet gevraagd
+                self.assertEqual(client.get("/api/servers").status_code, 401)
             finally:
                 for h in headers:
                     client.delete("/auth/me", headers=h)

@@ -44,3 +44,24 @@
   `localStorage`.
 - 2026-11-30: ai-toolkit kent geen arch `sd15`; SD 1.5 is `arch: "sd1"` (ModelArch in toolkit/config_modules.py).
   `qwen_image_2` staat niet in die Literal op main: bij een fout op NVIDIA eerst de arch controleren.
+- **2026-12-01** — Chat blijft op "plek 1" in de wachtrij: de scheduler geeft een chattaak alleen aan een node waar
+  `ollama` én `imagegen` up zijn. Check `select * from node_services` (docker exec ...-db-1 psql -U art_ai -d art_ai).
+  Alles `f` terwijl ping naar het Tailscale-IP werkt en curl op 8000/11434/8675 een timeout geeft = Windows-firewall
+  op de GPU-pc (of services draaien niet / Ollama luistert alleen op 127.0.0.1). De UI toont dit nergens.
+- **2026-12-01** — Verse GPU-pc: Ollama heeft geen modellen (`/api/tags` leeg) -> chat faalt met "Het taalmodel staat
+  nog niet op de GPU-server". Eerst `CHAT_MODEL` pullen (`POST :11434/api/pull`). De beeldserver haalt SD 1.5 zelf
+  binnen bij het eerste beeld (eerste chat ~110 s).
+- **2026-12-01** — LoRA-training faalt met "text input must be of type `str`": ai-toolkit's `sample.neg` is standaard
+  `False` en gaat bij sd1 als negatieve prompt naar de tokenizer. Daarom `"neg": ""` in `_job_config`. De echte
+  fout staat in de joblog: `GET :8675/api/jobs/<job_id>/log` (Bearer TOOLKIT_AUTH); job_id staat in `tasks.payload`.
+- **2026-12-01** — ollama.com/search pagineert met `page=N` maar alleen met header `HX-Request: true`; zonder geeft
+  elke pagina >1 een 303 naar pagina 1 (en `p=N` doet niets). Zie `ollama.library()`.
+- **2026-12-01** — Lokale Python heeft geen backend-pakketten en geen pytest: draai tests met
+  `.venv/Scripts/python.exe -m unittest tests.<naam>`.
+- **2026-12-01** — Browsertest zonder de login van de gebruiker te raken: open de app op `http://[::1]:5173` (ander
+  origin dan localhost = eigen localStorage) en zet daar het token van een testaccount.
+- **2026-12-01** — Feiten (het hele portfolio) in de systeemprompt laten qwen3-vl:4b-instruct geen tools meer
+  aanroepen (0/10), ook vóór de regels of ingekort. Als al gedane tool-aanroep in het gesprek: 7/10. Een klein model
+  roept vaker tools aan als het er al een in het gesprek ziet.
+- **2026-12-01** — `load_dotenv()` in een script buiten de repo zoekt vanaf de map van het script: gebruik
+  `load_dotenv(".env")` en draai vanuit de repo.

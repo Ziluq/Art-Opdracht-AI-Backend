@@ -4,6 +4,7 @@ Draaien: python -m unittest tests.test_sparring
 """
 
 import asyncio
+import io
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -47,7 +48,7 @@ class Fake:
     def run(self):
         self.tmp = tempfile.TemporaryDirectory()
         task = {"user_id": 1, "payload": {"conversation_id": self.conv["id"], "image_dir": self.tmp.name}}
-        self.generate = AsyncMock(return_value=[b"png"])
+        self.generate = AsyncMock(return_value=[getattr(self, "png", b"png")])
         with (
             patch.object(sparring.ollama, "chat", self.chat),
             patch.object(sparring.ollama, "unload", AsyncMock()),
@@ -113,12 +114,21 @@ class SparringTest(unittest.TestCase):
         self.assertEqual(only.args[2], "a sea")
         self.assertIn(sparring.NO_LORA.strip(), fake.chats[0]["messages"][0]["content"])
 
-    def test_het_beeldmodel_van_de_student_alleen_zonder_lora(self):
-        for lora, expected in ((None, "eigen/beeldmodel"), (LORA, LORA["base_model"])):
+    def test_het_beeldmodel_van_de_student_alleen_zonder_lora_met_zijn_eigen_maat(self):
+        other = next(m for m in trainer.IMAGE_MODELS if m != trainer.BASE_MODEL)
+        default = trainer.IMAGE_MODELS[trainer.BASE_MODEL]
+        for lora, choice, expected, size in (
+            (None, other, other, trainer.IMAGE_MODELS[other]["size"]),
+            # een oude keuze buiten de vaste lijst: de standaard
+            (None, "eigen/beeldmodel", trainer.BASE_MODEL, default["size"]),
+            # een LoRA op een model buiten de lijst: zijn eigen model, met de maat van de standaard
+            (LORA, other, LORA["base_model"], default["size"]),
+        ):
             fake = Fake([tools(call("genereer_beelden", prompt="a sea", sterktes=[0])), answer()], lora=lora,
-                        image_model="eigen/beeldmodel")
+                        image_model=choice)
             fake.run()
             self.assertEqual(fake.generate.await_args.args[1], expected)
+            self.assertEqual(fake.generate.await_args.kwargs["size"], size)
 
     def test_het_taalmodel_van_de_student(self):
         fake = Fake([answer()], chat_model="klein:1b")
@@ -181,11 +191,30 @@ class SparringTest(unittest.TestCase):
         tool = next(m for m in saved if m["role"] == "tool")
         self.assertEqual([a["id"] for a in tool["attachments"]], ["w2"])
 
-    def test_analyse_alleen_de_werken_van_de_lora(self):
-        fake = Fake([tools(call("analyseer_portfolio")), answer()])
+    def test_portfolio_als_al_gedane_analyse_vooraan_alleen_de_werken_van_de_lora(self):
+        fake = Fake([answer()])
         saved = fake.run()
-        tool = next(m for m in saved if m["role"] == "tool")
-        self.assertEqual(tool["meta"]["werken"], ["Werk 1", "Werk 2"])
+        sent = fake.chats[0]["messages"]
+        self.assertEqual([m["role"] for m in sent], ["system", "user", "assistant", "tool", "assistant", "user"])
+        self.assertEqual(sent[2]["tool_calls"][0]["function"]["name"], "analyseer_portfolio")
+        self.assertIn('"titel": "Werk 1"', sent[3]["content"])
+        self.assertIn('"titel": "Werk 2"', sent[3]["content"])
+        self.assertNotIn("Werk 3", sent[3]["content"])  # niet in de LoRA
+        self.assertEqual(sent[-1]["content"], "Wat zie je?")
+        self.assertEqual([m["role"] for m in saved], ["assistant"])  # de nep-analyse wordt niet opgeslagen
+        self.assertNotIn("analyseer_portfolio", [t["function"]["name"] for t in fake.chats[0]["tools"]])
+
+    def test_model_ziet_de_gemaakte_beelden_maar_ze_worden_niet_opgeslagen(self):
+        png = io.BytesIO()
+        Image.new("RGB", (8, 8), (255, 0, 0)).save(png, "PNG")
+        fake = Fake([tools(call("genereer_beelden", prompt="a tree", sterktes=[0, 1])), answer()])
+        fake.png = png.getvalue()
+        saved = fake.run()
+        tool_sent = fake.chats[1]["messages"][-1]
+        self.assertEqual(tool_sent["role"], "tool")
+        self.assertEqual(len(tool_sent["images"]), 2)
+        self.assertTrue(all(len(b64) > 20 for b64 in tool_sent["images"]))
+        self.assertNotIn("images", next(m for m in saved if m["role"] == "tool"))
 
     def test_palet(self):
         with tempfile.TemporaryDirectory() as tmp:

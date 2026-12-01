@@ -77,10 +77,7 @@ class TrainingIn(BaseModel):
 
 @router.post("/trainings", status_code=201)
 def start_training(user_id: User, body: TrainingIn):
-    model = store.image_model(user_id) or trainer.BASE_MODEL
-    if model not in trainer.TRAIN:
-        raise HTTPException(503, f"Trainen op het beeldmodel {model} kan nog niet. Kies in Instellingen een "
-                                 "beeldmodel waarop je LoRA's kunt trainen.")
+    model = trainer.chosen_model(user_id)
     ids = list(dict.fromkeys(body.work_ids))
     chosen = _works(user_id, ids)
     if not MIN_WORKS <= len(chosen) <= MAX_WORKS:
@@ -151,10 +148,6 @@ class ChatModelIn(BaseModel):
     name: str = Field(max_length=200, pattern=r"^[\w.-]+(/[\w.-]+)?(:[\w.-]+)?$")
 
 
-class ImageModelIn(BaseModel):
-    name: str = Field(max_length=200, pattern=r"^[\w.-]+/[\w.-]+$")  # Hugging Face: eigenaar/naam
-
-
 async def _gather(fn):
     """fn(node) op alle nodes samen, zonder dubbelen. Een node die niet antwoordt telt niet mee."""
     found = await asyncio.gather(*(fn(n) for n in imagegen.NODES), return_exceptions=True)
@@ -165,10 +158,6 @@ async def _chat_models():
     return await _gather(ollama.chat_models)  # alleen modellen die tools aanroepen en beelden zien
 
 
-async def _image_models():
-    return sorted({trainer.BASE_MODEL, *await _gather(imagegen.models)})  # de standaard downloadt bij eerste gebruik
-
-
 def _adding(kind, name):
     return any(t["kind"] == kind and t["payload"].get("name") == name for t in store.tasks("queued") + store.tasks("running"))
 
@@ -177,8 +166,8 @@ def _adding(kind, name):
 async def get_settings(user_id: User):
     return {"chat_model": store.chat_model(user_id), "default_chat_model": sparring.CHAT_MODEL,
             "chat_models": await _chat_models(), "image_model": store.image_model(user_id),
-            "default_image_model": trainer.BASE_MODEL, "image_models": await _image_models(),
-            "trainable_image_models": list(trainer.TRAIN)}
+            "default_image_model": trainer.BASE_MODEL,
+            "image_models": [{"id": k, "label": v["label"]} for k, v in trainer.IMAGE_MODELS.items()]}
 
 
 @router.put("/settings")
@@ -187,8 +176,8 @@ async def save_settings(user_id: User, body: SettingsIn):
     chat, image = body.chat_model or None, body.image_model or None
     if "chat_model" in sent and chat and chat not in await _chat_models():
         raise HTTPException(422, "Dit taalmodel staat niet op de GPU-server, of het kan geen beelden zien en tools aanroepen.")
-    if "image_model" in sent and image and image not in await _image_models():
-        raise HTTPException(422, "Dit beeldmodel staat niet op de GPU-server. Voeg het eerst toe.")
+    if "image_model" in sent and image and image not in trainer.IMAGE_MODELS:
+        raise HTTPException(422, "Dit beeldmodel staat niet in de lijst.")
     if "chat_model" in sent:
         store.set_chat_model(user_id, chat)
     if "image_model" in sent:
@@ -206,13 +195,38 @@ async def add_chat_model(user_id: User, body: ChatModelIn):
     return _enqueue(user_id, "chat_model", {"name": name})
 
 
-@router.post("/settings/image-models", status_code=202)
-async def add_image_model(user_id: User, body: ImageModelIn):
-    if body.name in await _image_models():
-        raise HTTPException(409, f"{body.name} staat al in de lijst.")
-    if _adding("image_model", body.name):
-        raise HTTPException(409, f"{body.name} wordt al toegevoegd.")
-    return _enqueue(user_id, "image_model", {"name": body.name})
+@router.get("/settings/chat-catalog")
+async def chat_catalog(user_id: User):
+    """Taalmodellen uit de Ollama-bibliotheek die beelden zien en tools aanroepen, om te zoeken bij toevoegen."""
+    return await ollama.library()
+
+
+# --- GPU-servers: status en wat erop staat
+# shortcut: iedereen ziet dit overzicht (er zijn geen admins).
+
+
+@router.get("/servers")
+async def servers(user_id: User):
+    """Per host de laatste check van de scheduler, de taak die er loopt en de gedownloade modellen."""
+    checked = {s["host"]: s for s in store.services()}
+    running = {t["host"]: t["kind"] for t in store.tasks("running")}
+    ups = [checked.get(h, {}) for h in imagegen.HOSTS]
+
+    async def nothing():
+        return []
+
+    # Alleen vragen wat bij de laatste check aan stond, anders wacht de pagina op een time-out.
+    calls = [ollama.models(n) if up.get("ollama") else nothing() for n, up in zip(imagegen.NODES, ups)]
+    calls += [imagegen.models(n) if up.get("imagegen") else nothing() for n, up in zip(imagegen.NODES, ups)]
+    try:
+        found = await asyncio.wait_for(asyncio.gather(*calls, return_exceptions=True), 10)
+    except TimeoutError:
+        found = [[]] * len(calls)
+    found = [[] if isinstance(f, BaseException) else sorted(f) for f in found]
+    n = len(imagegen.HOSTS)
+    return [{"host": h, "checked_at": up.get("checked_at"), **{s: bool(up.get(s)) for s in ("imagegen", "ollama", "toolkit")},
+             "task": running.get(h), "chat_models": found[i], "image_models": found[n + i]}
+            for i, (h, up) in enumerate(zip(imagegen.HOSTS, ups))]
 
 
 # --- gesprekken met de sparringpartner (alleen voor de student zelf)

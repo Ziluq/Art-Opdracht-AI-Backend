@@ -1,23 +1,13 @@
-"""Modellen toevoegen vanuit Instellingen, als taak in de wachtrij (app.util.scheduler).
+"""Een taalmodel toevoegen vanuit Instellingen, als taak in de wachtrij (app.util.scheduler).
 
-Elke student mag een model toevoegen; daarna staat het voor iedereen in de lijst. De lijsten zelf zijn wat er op
-de nodes staat (ollama.chat_models en imagegen.models), dus er is geen eigen tabel.
+Elke student mag een taalmodel toevoegen; daarna staat het voor iedereen in de lijst. De lijst zelf is wat er op
+de nodes staat (ollama.chat_models), dus er is geen eigen tabel. Beeldmodellen zijn een vaste lijst
+(trainer.IMAGE_MODELS): die hebben per model eigen instellingen nodig om LoRA's te trainen.
 """
 
 from app.util import store
-from app.util.inference import imagegen, ollama
+from app.util.inference import ollama
 from app.util.trainer import TaskFailed
-
-# Wat de beeldserver over een model zegt, in woorden voor de student.
-IMAGE_ERRORS = {
-    "model_not_found": "Hugging Face kent {} niet. Kijk of de naam klopt (eigenaar/naam).",
-    "model_gated": "{} vraagt toegangsrechten op Hugging Face. Dat kan de GPU-server nu niet.",
-    "model_unsupported": "{} is geen diffusers-model met safetensors, dus de beeldserver kan het niet laden.",
-    "model_download_failed": "Downloaden van {} is mislukt. Probeer het opnieuw.",
-    "model_load_failed": "{} is gedownload maar laadt niet op de GPU.",
-    "gpu_out_of_memory": "{} past niet in het geheugen van de GPU.",
-    "disk_full": "De schijf van de GPU-server is vol, dus {} past er niet meer bij.",
-}
 
 
 async def add_chat_model(task, node):
@@ -42,17 +32,4 @@ async def add_chat_model(task, node):
             await ollama.delete(node, name)
         raise TaskFailed(f"{name} kan geen beelden zien of geen tools aanroepen, dus je sparringpartner kan er "
                          "niet mee werken." + ("" if had else " Het is weer verwijderd."))
-    return {"model": name}
-
-
-async def add_image_model(task, node):
-    """Eén klein beeld maken: zo downloadt en controleert de beeldserver het model meteen."""
-    name = task["payload"]["name"]
-    await ollama.unload(node)  # de GPU vrij voor de beeldserver
-    try:
-        await imagegen.generate(node, name, "a small test image", size="256x256", steps=1)
-    except imagegen.InferenceError as e:
-        if e.code in IMAGE_ERRORS:
-            raise TaskFailed(IMAGE_ERRORS[e.code].format(name)) from e
-        raise
     return {"model": name}

@@ -25,11 +25,13 @@ export const deleteLora = (id) =>
 export const getSettings = () => request('/api/settings')
 export const saveSettings = (changes) =>
   request('/api/settings', send('PUT', changes), 'Opslaan is mislukt. Probeer het opnieuw.')
-// Een model toevoegen wordt een taak in de wachtrij; daarna staat het voor iedereen in de lijst.
+// Een taalmodel toevoegen wordt een taak in de wachtrij; daarna staat het voor iedereen in de lijst.
 export const addChatModel = (name) =>
   request('/api/settings/chat-models', send('POST', { name }), 'Toevoegen is mislukt. Probeer het opnieuw.')
-export const addImageModel = (name) =>
-  request('/api/settings/image-models', send('POST', { name }), 'Toevoegen is mislukt. Probeer het opnieuw.')
+// Taalmodellen uit de Ollama-bibliotheek om uit te zoeken bij toevoegen (de backend cachet een dag).
+export const getChatCatalog = () => request('/api/settings/chat-catalog')
+// De GPU-servers: welke services aan staan, wat er loopt en welke modellen erop staan.
+export const listServers = () => request('/api/servers')
 
 // Gesprekken met de sparringpartner. Een bericht wordt een chattaak; het antwoord staat daarna in het gesprek.
 export const listConversations = () => request('/api/conversations')

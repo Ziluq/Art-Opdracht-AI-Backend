@@ -15,21 +15,20 @@ import time
 import httpx
 
 from app.util import models, sparring, store, trainer
-from app.util.inference import imagegen, nodes
+from app.util.inference import imagegen, nodes, ollama
 from app.util.trainer import TaskFailed
 
 log = logging.getLogger(__name__)
 
 # Welke services een taak op de node nodig heeft. Chat: het taalmodel én de beeldserver (de tools maken beelden).
 # Een taalmodel downloaden heeft de GPU niet nodig, maar houdt de node wel bezet tot hij klaar is.
-SERVICE = {"chat": ("ollama", "imagegen"), "train": ("toolkit",),
-           "chat_model": ("ollama",), "image_model": ("imagegen",)}
-RUN = {"chat": sparring.run, "train": trainer.run_training,
-       "chat_model": models.add_chat_model, "image_model": models.add_image_model}
+SERVICE = {"chat": ("ollama", "imagegen"), "train": ("toolkit",), "chat_model": ("ollama",)}
+RUN = {"chat": sparring.run, "train": trainer.run_training, "chat_model": models.add_chat_model}
 TICK_SECONDS = 2
 SERVICES_SECONDS = 60  # zo vaak kijken welke services op welke node draaien
 
 _running = set()  # asyncio-taken bewaren, anders kan de garbage collector ze opruimen
+_preparing = set()  # hosts waar het standaardtaalmodel nu binnenkomt: daar nog geen taken heen
 
 
 def _message(task, e):
@@ -63,6 +62,31 @@ def _spawn(task, node):
     t.add_done_callback(_running.discard)
 
 
+async def _ensure_chat_model(host):
+    """Zet CHAT_MODEL op de node als het er nog niet staat, bv. op een nieuwe GPU-pc."""
+    node, name = imagegen.HOSTS.index(host), sparring.CHAT_MODEL
+    try:
+        if ollama._tag(name) not in map(ollama._tag, await ollama.models(node)):
+            log.info("standaardtaalmodel %s downloaden op %s", name, host)
+            if error := await ollama.pull(node, name, lambda p: None):
+                log.error("downloaden van %s op %s mislukt: %s", name, host, error)
+    except Exception:
+        log.exception("standaardtaalmodel op %s", host)
+    finally:
+        _preparing.discard(host)
+
+
+def prepare(old, new):
+    """Ollama net bereikbaar op een node (eerste verbinding of weer terug): standaardtaalmodel erop zetten.
+    Zolang dat loopt, wachten de taken voor die node in de wachtrij in plaats van te mislukken."""
+    for host, up in new.items():
+        if up["ollama"] and not old.get(host, {}).get("ollama") and host in imagegen.HOSTS and host not in _preparing:
+            _preparing.add(host)
+            t = asyncio.create_task(_ensure_chat_model(host))
+            _running.add(t)
+            t.add_done_callback(_running.discard)
+
+
 def recover():
     """Na een herstart: trainingen verder volgen, chatvragen opnieuw in de wachtrij."""
     for task in store.tasks("queued") + store.tasks("running"):
@@ -82,7 +106,7 @@ def tick(services):
     busy = {t["host"] for t in store.tasks("running")}
     queued = store.tasks("queued")
     for host, up in services.items():
-        if host in busy or host not in imagegen.HOSTS:
+        if host in busy or host in _preparing or host not in imagegen.HOSTS:
             continue
         task = next((t for t in queued if t["kind"] in SERVICE and all(up[s] for s in SERVICE[t["kind"]])), None)
         if task and store.claim_task(task["id"], host):
@@ -96,7 +120,9 @@ async def run():
     while True:
         try:
             if time.monotonic() - checked > SERVICES_SECONDS:
-                services, checked = await nodes.services(), time.monotonic()
+                new, checked = await nodes.services(), time.monotonic()
+                prepare(services, new)
+                services = new
                 store.prune_tasks()
             tick(services)
         except Exception:  # de scheduler mag nooit stoppen
