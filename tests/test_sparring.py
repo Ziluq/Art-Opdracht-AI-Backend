@@ -159,8 +159,12 @@ class SparringTest(unittest.TestCase):
         fake = Fake([answer()], messages=[{"role": "user", "content": "x"}, answer("Ik zie veel blauw."),
                                           {"role": "user", "content": "Dat herken ik niet in mijn werk."}])
         fake.run()
-        last = fake.chats[0]["messages"][-1]
-        self.assertEqual(last, {"role": "system", "content": sparring.REJECT_HINT})
+        sent = fake.chats[0]["messages"]
+        self.assertEqual(sent[-1]["role"], "user")  # Qwen3.8 weigert een system-bericht dat niet vooraan staat
+        self.assertTrue(sent[-1]["content"].startswith("Dat herken ik niet in mijn werk."))
+        self.assertIn(sparring.REJECT_HINT, sent[-1]["content"])
+        self.assertEqual([m["role"] for m in sent].count("system"), 1)
+        self.assertNotIn("Instructie", str(fake.saved))  # alleen naar het model, niet opgeslagen
 
     def test_leeg_portfolio_staat_in_de_systeemprompt(self):
         # Zonder werk verzon het model "je werkt vaak met donkere kleuren" op een simpele "Hoi". Als extra bericht

@@ -68,3 +68,7 @@
 - **2026-12-02** — Een nieuw beeldmodel past alleen als de HF-repo een `model_index.json` heeft (de beeldserver doet
   `DiffusionPipeline.from_pretrained`, diffusers 0.42.1). ComfyUI-repo's (`*-comfy`, losse safetensors) en
   modular-repo's (`modular_model_index.json`, zoals FLUX.3 Klein) laden niet. Check ook `gated` en VRAM vóór je begint.
+- **2026-12-02** — Qwen3.8-27B (V27-standaard) weigert een system-bericht dat niet vooraan staat (Jinja-fout "System
+  message must be at the beginning"). `sparring.run` zet `REJECT_HINT` als tweede system-bericht achteraan, dus de knop
+  "Dat herken ik niet" gaf dan een fout (V28: hint nu achter het user-bericht). Bij een modelwissel: test die knop.
+  Vergelijking 5x per situatie: scratchpad `compare.py` (niet in git).

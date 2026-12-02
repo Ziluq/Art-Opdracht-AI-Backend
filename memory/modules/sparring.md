@@ -25,8 +25,8 @@
   `tests/test_default_model.py` (git add -f).
 - Leeg portfolio: `EMPTY_PORTFOLIO` achter `SYSTEM` (V13), anders verzint het model kleuren/stijl. Een toolnaam
   in het antwoord wordt `TOOL_FAILED`. Zonder LoRA wordt elke sterkte 0 (geen fout meer).
-- De knop "Dat herken ik niet" stuurt een vaste tekst; `run` herkent `REJECT` en voegt `REJECT_HINT` als laatste
-  system-bericht toe. Alleen de SYSTEM-prompt was niet genoeg: het 8B-model verdedigde zich dan.
+- De knop "Dat herken ik niet" stuurt een vaste tekst; `run` herkent `REJECT` en plakt `REJECT_HINT` achter dat user-bericht
+  (V28; als eigen system-bericht weigerde Qwen3.8 het). Alleen de SYSTEM-prompt was niet genoeg: het 8B-model verdedigde zich dan.
 - qwen3-vl herhaalt soms dezelfde tool-aanroep en zet tekst naast tool_calls: `_Turn.done` weigert
   herhalingen, de UI toont tekst van berichten met `tool_calls` niet.
 - `qwen3-vl:8b` op de node is de thinking-variant: ook met `think=False` denkt hij (5-8 s per stap, eerste
@@ -83,3 +83,12 @@ _Last updated: 2026-12-02, Z-Image Turbo (V24)._
   PTQ1_0/PQ2_0 = eigen types, alleen de PrismML llama.cpp-fork. Let op: HF-tag `:Q2_0` geeft het PQ2_0-bestand (7,21 GB),
   niet het echte Q2_0 (7,63 GB); dat is via Ollama niet te kiezen. F16 = 53,8 GB. Geen template-laag in de manifest.
   HF-tags checken: `curl -sL -H "Accept: application/vnd.docker.distribution.manifest.v2+json" https://hf.co/v2/<repo>/manifests/<tag>`.
+- Getest 2026-12-02: `hf.co/prism-ml/Ternary-Bonsai-2-27B-gguf:Q2_0` laadt NIET op Ollama 0.40.16 (node
+  100.86.16.94): `unsupported tensor "output.weight" size overflows`. PQ2_0/PTQ1_0 vragen de PrismML-llama.cpp-fork,
+  Q2_0 stock llama.cpp >= b11556. `suitable()` filtert zo'n kapot model vanzelf weg (show geeft geen 200).
+- Wel getest 2026-12-02: `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-IQ2_XXS` (8,1 GB incl. mmproj) draait op Ollama 0.40.16:
+  capabilities tools+vision, rekenen/tool-call/kleuren goed, ~80 tok/s, eerste laad ~65 s. Ollama's eigen
+  `qwen3.8:27b` is 17,7 GB (past niet op 16 GB). Testscript: scratchpad `test_model.py <model>` (niet in git).
+- Ook getest 2026-12-02: `...:UD-Q2_K_XL` (10,9 GB) draait ook: zelfde 3 tests goed, ~70 tok/s, 10,4 GB in VRAM.
+- V27: `CHAT_MODEL` in `.env`/`.env.example` = `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q2_K_XL`. Met app-`OPTIONS`
+  (num_ctx 16384) 11,0 GB, helemaal op de GPU. Code-default in `sparring.py` is nog `qwen3-vl:8b`.

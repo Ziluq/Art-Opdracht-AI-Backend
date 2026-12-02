@@ -2,6 +2,22 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V28 - 2026-12-02
+- Knop "Dat herken ik niet" werkte niet met Qwen3.8-27B (V27): `sparring.run` zette `REJECT_HINT` als tweede
+  system-bericht achteraan, en de chat-template van Qwen3.8 weigert dat ("System message must be at the beginning").
+  Nu plakt `run` de hint als `[Instructie: ...]` achter het laatste user-bericht (alleen naar het model, niet
+  opgeslagen). Getest op de node, 5x elk: Qwen3.8-27B 0/5 -> 5/5, qwen3-vl:8b-instruct 5/5 -> 5/5.
+- Test `test_afwijzen_zet_een_extra_instructie_vlak_voor_het_antwoord` aangepast: één system-bericht, hint in het
+  user-bericht, niet opgeslagen. Faalt op de oude code.
+- Check: `python -m unittest tests.test_sparring`
+
+## V27 - 2026-12-02
+- Standaard-taalmodel (`CHAT_MODEL` in `.env` en `.env.example`) is nu `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q2_K_XL`
+  (was `qwen3-vl:8b-instruct` / `qwen3-vl:4b-instruct`). Getest op de node (Ollama 0.40.16, RX 7800 XT): tools +
+  vision, tool-aanroep en beeld herkennen goed, ~70 tok/s, 10,4 GB VRAM. Ollama's eigen `qwen3.8:27b` (17,7 GB) past
+  niet; Bonsai ternary (`prism-ml/Ternary-Bonsai-2-27B-gguf`) laadt niet op Ollama. Code-default in `sparring.py` blijft.
+- Check: `python -c "from dotenv import load_dotenv; load_dotenv(); from app.util import sparring; print(sparring.CHAT_MODEL)"`
+
 ## V26 - 2026-12-02
 - Instellingen opnieuw ontworpen en naar `FrontEnd/src/pages/Settings.jsx` verhuisd (uit `App.jsx`). Eén `.panel
   .settings` (max 65rem) met `.settings-section`s: titel links (12.5rem), velden rechts, op een telefoon eronder.

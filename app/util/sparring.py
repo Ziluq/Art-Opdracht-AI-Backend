@@ -77,7 +77,8 @@ PORTFOLIO_ASK = "Bekijk mijn portfolio."
 PORTFOLIO_DONE = "Ik heb je portfolio bekeken."
 
 # De knop "Dat herken ik niet" (SP-04). Een 8B-model verdedigt zich anders vaak; een instructie vlak voor het
-# antwoord volgt het wel. Alleen voor deze beurt, niet opgeslagen.
+# antwoord volgt het wel. Alleen voor deze beurt, niet opgeslagen. Achter het bericht van de student, niet als eigen
+# system-bericht: Qwen3.8 weigert een system-bericht dat niet vooraan staat ("System message must be at the beginning").
 REJECT = "Dat herken ik niet"
 REJECT_HINT = (
     "De student herkent je laatste observatie niet. Dat mag. Herhaal of verdedig je observatie niet en roep geen "
@@ -345,7 +346,7 @@ async def run(task, node):
     history = [{"role": "system", "content": system}, *await turn.portfolio(), *map(_for_model, conv["messages"])]
     rejected = bool(conv["messages"]) and conv["messages"][-1]["content"].startswith(REJECT)
     if rejected:
-        history.append({"role": "system", "content": REJECT_HINT})
+        history[-1] = {**history[-1], "content": f"{history[-1]['content']}\n\n[Instructie: {REJECT_HINT}]"}
     new = []
     for _ in range(MAX_ROUNDS):
         reply = await turn.ask(history, tools=TOOLS)
