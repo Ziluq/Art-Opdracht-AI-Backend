@@ -1,3 +1,4 @@
+import base64
 import shutil
 from typing import Annotated, Literal
 
@@ -110,7 +111,9 @@ def setup_mfa(
     # De afbeelding bevat de geheime instelsleutel en mag niet worden gecachet.
     headers = {"Cache-Control": "no-store", "Pragma": "no-cache"}
     if response_format == "json":
-        return JSONResponse(content=MFASetup(**result).model_dump(), headers=headers)
+        # De QR-code zit erbij: elke setup maakt een nieuwe sleutel, dus twee aanvragen passen niet bij elkaar.
+        qr = "data:image/png;base64," + base64.b64encode(authenticator_qr(result["provisioning_uri"])).decode()
+        return JSONResponse(content=MFASetup(**result, qr=qr).model_dump(), headers=headers)
     return Response(
         content=authenticator_qr(result["provisioning_uri"]),
         media_type="image/png",

@@ -99,11 +99,6 @@ class ConversationsTest(unittest.TestCase):
                 self.assertIn(client.post("/api/settings/image-models", headers=a, json={"name": "nog/een-model"}).status_code, (404, 405))
                 self.assertEqual(client.get("/api/settings").status_code, 401)
 
-                # Catalogus om taalmodellen uit te zoeken.
-                with patch("app.routes.ai.ollama.library", new=AsyncMock(return_value=["qwen3-vl:4b"])):
-                    self.assertEqual(client.get("/api/settings/chat-catalog", headers=a).json(), ["qwen3-vl:4b"])
-                self.assertEqual(client.get("/api/settings/chat-catalog").status_code, 401)
-
                 # Servers: status van de laatste check, de lopende taak, en modellen alleen van wat aan stond.
                 hosts = ["http://10.9.9.1", "http://10.9.9.2"]
                 checks = [{"host": hosts[0], "imagegen": True, "ollama": True, "toolkit": False, "checked_at": "2026-12-01T13:00:00Z"},

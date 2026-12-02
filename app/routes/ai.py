@@ -11,7 +11,7 @@ import uuid
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
 from app.routes.portfolio import user_dir
@@ -144,8 +144,9 @@ class SettingsIn(BaseModel):
 
 
 class ChatModelIn(BaseModel):
-    # Ollama: [namespace/]naam[:tag]. Geen host ervoor: dan haalt de node niets van een willekeurige registry.
-    name: str = Field(max_length=200, pattern=r"^[\w.-]+(/[\w.-]+)?(:[\w.-]+)?$")
+    # Ollama: [namespace/]naam[:tag], of hf.co/gebruiker/repo[:tag]. Geen andere host: dan haalt de node niets van
+    # een willekeurige registry.
+    name: str = Field(max_length=200, pattern=r"^(hf\.co/[\w.-]+/[\w.-]+|[\w.-]+(/[\w.-]+)?)(:[\w.-]+)?$")
 
 
 async def _gather(fn):
@@ -195,10 +196,14 @@ async def add_chat_model(user_id: User, body: ChatModelIn):
     return _enqueue(user_id, "chat_model", {"name": name})
 
 
-@router.get("/settings/chat-catalog")
-async def chat_catalog(user_id: User):
-    """Taalmodellen uit de Ollama-bibliotheek die beelden zien en tools aanroepen, om te zoeken bij toevoegen."""
-    return await ollama.library()
+@router.get("/settings/chat-models/check")
+async def check_chat_model(user_id: User, name: Annotated[str, Query(max_length=200)]):
+    """Bestaat dit model op Ollama of Hugging Face, en kan de sparringpartner ermee werken? Voor het veld terwijl je typt."""
+    try:
+        return await ollama.lookup(name)
+    except httpx.HTTPError as e:
+        log.warning("Model %s niet gecontroleerd: %s", name, e)
+        raise HTTPException(502, "Controleren lukt nu niet. Toevoegen kan wel.")
 
 
 # --- GPU-servers: status en wat erop staat

@@ -28,8 +28,9 @@ export const saveSettings = (changes) =>
 // Een taalmodel toevoegen wordt een taak in de wachtrij; daarna staat het voor iedereen in de lijst.
 export const addChatModel = (name) =>
   request('/api/settings/chat-models', send('POST', { name }), 'Toevoegen is mislukt. Probeer het opnieuw.')
-// Taalmodellen uit de Ollama-bibliotheek om uit te zoeken bij toevoegen (de backend cachet een dag).
-export const getChatCatalog = () => request('/api/settings/chat-catalog')
+// Bestaat dit model op Ollama of Hugging Face, en ziet het beelden en gebruikt het tools? Downloadt niets.
+export const checkChatModel = (name, signal) =>
+  request('/api/settings/chat-models/check?name=' + encodeURIComponent(name), { signal }, 'Controleren lukt nu niet. Toevoegen kan wel.')
 // De GPU-servers: welke services aan staan, wat er loopt en welke modellen erop staan.
 export const listServers = () => request('/api/servers')
 

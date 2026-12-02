@@ -2,7 +2,7 @@
 
 ## Where things live
 - `src/App.jsx` — `App` = login-gate (token → `me()` → `Workspace`); hash-routes `#/home` (standaard), `#/portfolio[/loras]`,
-  `#/sparring[/<gesprek>|/lora/<id>]`, `#/instellingen` (`Settings` + `Models`: taal- en beeldmodel kiezen, `AddModel` = taalmodel toevoegen als taak, met `<datalist>` uit `/api/settings/chat-catalog`; beeldmodel = vaste lijst met labels; `Servers` = GPU-serverpaneel; lijsten herladen als zo'n taak klaar is). Geen detailpagina meer (V4). Pollt `/api/tasks` zolang er iets loopt.
+  `#/sparring[/<gesprek>|/lora/<id>]`, `#/instellingen` (`pages/Settings.jsx`, V26). Geen detailpagina meer (V4). Pollt `/api/tasks` zolang er iets loopt.
 - `src/pages/Home.jsx` — startpagina: hero + 3 kaarten (portfolio, LoRA's, laatste gesprek). Haalt zelf
   `listLoras`/`listConversations` op; werken en taken komen uit `Workspace`.
 - `#/portfolio/loras`: `App` scrolt na de routewissel naar `#loras` i.p.v. naar boven.
@@ -10,6 +10,12 @@
   zoeken op titel, knop Verwijderen = kies-modus, bevestigen in `ConfirmDelete` (`<dialog>`, V14),
   `Viewer` (`<dialog>`) om groot te bekijken, `Loras.jsx` eronder.
 - `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md).
+- `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` (taal- en beeldmodel
+  kiezen, `AddModel` controleert de naam tijdens typen via `/api/settings/chat-models/check`), `Servers`,
+  `AccountSettings` (uitloggen, 2FA aan/uit, account verwijderen) met eigen `Dialog` (native `<dialog>`, padding op
+  `.dialog-body` zodat alleen een klik naast het venster sluit).
+- 2FA-routes geven 401 op een fout wachtwoord: roep ze aan met `keepSession: true` (`request()` in portfolio.js),
+  anders logt de app uit. Aan- en uitzetten trekken alle sessies in: daarna altijd "Opnieuw inloggen" tonen.
 - `src/pages/Uitleg.jsx` — `#/uitleg` "Hoe het werkt" (V22): modellen van de student uit `getSettings()`, training,
   hoe een observatie ontstaat, privacy. Teksten moeten kloppen met `sparring.py` (SYSTEM, tools, REJECT): pas ze mee aan.
 - `src/pages/Login.jsx` — inloggen / account maken, optionele 2FA-code.

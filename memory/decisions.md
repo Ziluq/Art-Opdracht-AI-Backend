@@ -19,3 +19,7 @@
   alleen binnen `@media (hover: hover)` in `styles.css`. Eén `.pill.primary` per scherm. Geen ✦ of rode
   streep-links; rood alleen voor fouten en verwijderen. Uitleg achter `<Disclosure>` (components.jsx, `.disclosure`), nooit een kale `<details>`,
   niet als grijze zin onder een kop.
+- **Design system (V26, 2026-12-02)**: canvas https://claude.ai/artifact/KKdFfCN9Ug6kuv3g2wDBrp (artboard Design system).
+  Accent #324E83 alleen voor wat klikbaar is (primaire knop, links, focus); focus 2px op 2px; veldrand #8A9099;
+  velden = `.control`, meldingen = `.notice.info|.error` (met knop als er een volgende stap is), labels = `.tag`;
+  instellingen-achtige pagina's = secties met lijnen in één paneel, geen kaarten in kaarten.

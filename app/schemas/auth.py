@@ -36,6 +36,7 @@ class MFASetup(BaseModel):
     secret: str
     provisioning_uri: str
     expires_in: int
+    qr: str | None = Field(default=None, description="Dezelfde QR-code als format=qr, als data:image/png;base64-URL")
 
 
 class RecoveryCodes(BaseModel):

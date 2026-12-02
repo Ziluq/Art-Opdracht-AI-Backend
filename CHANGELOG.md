@@ -2,6 +2,42 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V26 - 2026-12-02
+- Instellingen opnieuw ontworpen en naar `FrontEnd/src/pages/Settings.jsx` verhuisd (uit `App.jsx`). Eén `.panel
+  .settings` (max 65rem) met `.settings-section`s: titel links (12.5rem), velden rechts, op een telefoon eronder.
+  Secties: Sparringpartner (`Select` met eigen pijltje, "Opgeslagen" onder het gekozen veld in `.field-status` met vaste
+  hoogte, "Standaard gebruiken"), Taalmodel toevoegen (zonder `<datalist>`; downloads met `<progress>`), GPU-servers
+  (services als stip + tekst i.p.v. knop-achtige vakjes, `.notice.error` met "Vernieuwen" als een service uit staat),
+  Account (nieuw).
+- Account: Uitloggen (stond los bovenaan), tweestapsverificatie aan/uit in een `<dialog>` (wachtwoord → QR + code →
+  8 herstelcodes) en account verwijderen (typ je gebruikersnaam). Aan- en uitzetten trekt alle sessies in
+  (`Database.confirm_mfa`/`disable_mfa`), dus de dialoog eindigt met "Opnieuw inloggen".
+- `request()` in `services/portfolio.js` kreeg `keepSession`: 2FA-routes geven 401 op een fout wachtwoord of foute code,
+  dat logde je eerst meteen uit. Bij 401 toont hij nu de eigen foutzin i.p.v. "Ongeldige inloggegevens of verlopen sessie".
+- `POST /auth/2fa/setup?format=json` geeft ook `qr` (data-URL van dezelfde PNG): elke setup maakt een nieuwe sleutel,
+  dus QR en sleutel moeten uit één aanvraag komen (`app/routes/auth.py`, `MFASetup.qr`).
+- Design system in `styles.css`: accent #324E83 = klikbaar (`.pill.primary` is nu blauw i.p.v. zwart, hover #263D68),
+  focus 2px op 2px afstand (was 3px op 4px, zweefde los van velden), veldrand `--border-input` #8A9099 (3,2:1; was
+  #AEB6C1, ~2:1), nieuwe tokens `--line-soft`, `--ok*`, `--bad*`, klassen `.control`, `.notice`, `.tag`,
+  `.pill.danger-quiet`, grijze uitgeschakelde knoppen. Raakt ook Login, Portfolio en Sparring (blauwe knoppen).
+- Weg: `GET /api/settings/chat-catalog` en `getChatCatalog` (de datalist was de enige gebruiker; `ollama.library()`
+  blijft voor de modelcheck).
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_mfa tests.test_library` en `npm run build` in `FrontEnd/`.
+
+## V25 - 2026-12-02
+- Taalmodel toevoegen controleert de naam terwijl je typt. Nieuw: `ollama.lookup(name)` in
+  `app/util/inference/ollama.py` leest alleen de manifest (`registry.ollama.ai/v2/...` of `hf.co/v2/...`), downloadt
+  niets. Ollama: beelden/tools uit de labels op ollama.com/library/<naam> (manifest is onbetrouwbaar: qwen2.5vl heeft
+  geen projector-laag). Zonder maat (`qwen3-vl`) = versies uit de catalogus met grootte; 404 = suggestie via `difflib`.
+  Hugging Face: `huggingface.co/...`-URL wordt `hf.co/...`; 400 "quantization" = verkeerde versie, 400 anders = geen
+  GGUF, 401/404 = bestaat niet; beelden/tools `None` (pas na downloaden bekend).
+- Route `GET /api/settings/chat-models/check?name=` in `app/routes/ai.py` (502 als ollama.com/HF niet antwoordt; de
+  frontend laat Toevoegen dan toch toe). `ChatModelIn` staat nu `hf.co/gebruiker/repo[:tag]` toe, geen andere host.
+- `AddModel` in `FrontEnd/src/App.jsx` herschreven naar het ontwerp (8 toestanden): 400 ms debounce + AbortController,
+  icoon in het veld, `model-facts`/`capability`-chips, "Kies een versie", "Bedoel je ...?", "Staat er al" met knop
+  "Gebruik als taalmodel". `checkChatModel` in `services/ai.js`, CSS onder `.add-model-field` in `styles.css`.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_library`
+
 ## V24 - 2026-12-02
 - Nieuw vast beeldmodel Z-Image Turbo: `app/util/trainer.py` `IMAGE_MODELS["Tongyi-MAI/Z-Image-Turbo"]`, 1024x1024,
   9 stappen (= 8 echte), `guidance_scale` 0.0. Trainen met ai-toolkit-preset `arch: "zimage:turbo"` + training-adapter

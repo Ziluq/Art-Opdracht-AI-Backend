@@ -38,8 +38,14 @@
   (payload `base_model`). Met LoRA altijd `lora["base_model"]`; maat/stappen via `trainer.generate_params(model)`.
 - Taalmodel toevoegen (V17, `app/util/models.py`): taak `chat_model` (ollama pull, ongeschikt = weer weg). Lijst =
   wat er op de nodes staat, geen tabel. Een pull houdt de node bezet. Pull alleen op de node die de taak draait.
-  Zoeklijst (V20): `ollama.library()` = ollama.com/search (vision+tools) uitgelezen, 24 u in het geheugen; zonder
+  Catalogus (V20): `ollama.library()` = ollama.com/search (vision+tools) uitgelezen, 24 u in het geheugen, sinds V26 alleen voor de modelcheck (versies, "Bedoel je"); zonder
   header `HX-Request: true` geeft `page=2` een 303 naar pagina 1. Beeldmodel toevoegen bestaat niet meer.
+- V25 naam controleren (`ollama.lookup`, route `/api/settings/chat-models/check`): manifest-GET op
+  `registry.ollama.ai/v2/library/<naam>/manifests/<tag>` of `hf.co/v2/<user>/<repo>/manifests/<tag>` (header Accept
+  `application/vnd.docker.distribution.manifest.v2+json`) = bestaat het + grootte, zonder download. HF geeft 401 (niet
+  404) voor een onbekende repo, 400 voor geen-GGUF en voor een onbekende quant-tag (verschil zit in de fouttekst).
+  Beelden/tools bij Ollama: labels `bg-indigo-50` op ollama.com/library/<naam>; bij HF onbekend tot na de pull.
+  `ChatModelIn` staat alleen `hf.co/` als host toe. Test: `tests/test_library.py` `LookupTest`.
 - Modelkeuze: `_Turn.model` = `store.chat_model(user)` of `CHAT_MODEL`; 404 op het gekozen model -> nog een keer met
   `CHAT_MODEL`. Lijst in Instellingen = `ollama.chat_models()` (capabilities `tools` + `vision`).
 - V21: beelden van tools gaan als `images` op het tool-bericht mee naar het model (`_Turn.seen`, alleen in de beurt
@@ -73,3 +79,7 @@ _Last updated: 2026-12-02, Z-Image Turbo (V24)._
   haal de rij voor de zekerheid eerst weg. Script-patroon: vraag sturen, `/api/tasks` pollen tot niets meer
   queued/running, dan de berichten lezen. Een chat met beelden duurt ~17 s, zonder ~4 s.
 - Zwarte beelden: 5 van 52 SD 1.5-beelden uit de beeldserver waren helemaal zwart (inference-repo).
+- 2026-12-02 gecheckt: `prism-ml/Ternary-Bonsai-2-27B-gguf` (Qwen3.8-27B, ternair) werkt niet via onze Ollama (0.40.16).
+  PTQ1_0/PQ2_0 = eigen types, alleen de PrismML llama.cpp-fork. Let op: HF-tag `:Q2_0` geeft het PQ2_0-bestand (7,21 GB),
+  niet het echte Q2_0 (7,63 GB); dat is via Ollama niet te kiezen. F16 = 53,8 GB. Geen template-laag in de manifest.
+  HF-tags checken: `curl -sL -H "Accept: application/vnd.docker.distribution.manifest.v2+json" https://hf.co/v2/<repo>/manifests/<tag>`.

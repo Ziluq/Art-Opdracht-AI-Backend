@@ -32,6 +32,17 @@ export async function register({ username, password }) {
 
 export const me = () => request('/auth/me')
 
+// Tweestapsverificatie. Een fout wachtwoord of een foute code geeft 401: dat is hier geen verlopen sessie.
+const check = (path, body, failed) => request('/auth' + path, { ...send(body), keepSession: true }, failed)
+// Geeft { secret, provisioning_uri, qr (data-URL), expires_in }. De sleutel is 10 minuten geldig.
+export const setupTwoFactor = (password) => check('/2fa/setup?format=json', { password }, 'Je wachtwoord klopt niet.')
+// Geeft { recovery_codes }. Daarna zijn alle sessies verlopen: opnieuw inloggen.
+export const confirmTwoFactor = (password, code) =>
+  check('/2fa/confirm', { password, code }, 'De code klopt niet. Typ de nieuwste code uit je app.')
+export const disableTwoFactor = (password, code) =>
+  check('/2fa/disable', { password, code }, 'Je wachtwoord of de code klopt niet.')
+export const deleteAccount = () => request('/auth/me', { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')
+
 // Een <img> kan geen header sturen; de backend accepteert het token daarom ook als ?token=.
 export function imageUrl(url) {
   const token = getToken()
