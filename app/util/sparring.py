@@ -342,7 +342,7 @@ async def run(task, node):
     if conv is None:
         raise TaskFailed("Dit gesprek bestaat niet meer.")
     turn = _Turn(task, node, conv)
-    system = SYSTEM + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
+    system = (store.system_prompt() or SYSTEM) + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
     history = [{"role": "system", "content": system}, *await turn.portfolio(), *map(_for_model, conv["messages"])]
     rejected = bool(conv["messages"]) and conv["messages"][-1]["content"].startswith(REJECT)
     if rejected:

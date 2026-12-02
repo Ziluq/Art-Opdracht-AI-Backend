@@ -207,6 +207,57 @@ function AddModel({ tasks, onTasksChange, installed, onChoose }) {
   )
 }
 
+// De systeemprompt van de sparringpartner, voor het hele platform. Terugzetten wist de eigen tekst: eerst bevestigen.
+function SystemPrompt({ settings, onSaved }) {
+  const current = settings.system_prompt ?? settings.default_system_prompt
+  const custom = settings.system_prompt !== null
+  const [text, setText] = useState(current)
+  const [saved, setSaved] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const { busy, error, run } = useAction()
+  const changed = text.trim() !== current.trim()
+
+  const save = (value) => run(async () => {
+    const next = await saveSettings({ system_prompt: value })
+    onSaved(next)
+    setText(next.system_prompt ?? next.default_system_prompt)
+    setSaved(true)
+    setConfirming(false)
+  })
+
+  return (
+    <form className="field" onSubmit={(event) => { event.preventDefault(); if (changed && text.trim()) save(text) }}>
+      <div className="field-head">
+        <span className="field-label-group">
+          <label htmlFor="system-prompt">Instructies voor de sparringpartner</label>
+          <span className="tag">{custom ? 'Aangepast' : 'Standaard'}</span>
+        </span>
+        {custom && <button type="button" className="text-link" disabled={busy} onClick={() => setConfirming(true)}
+          title="Zet de instructies terug naar de standaardtekst uit de code.">Standaard terugzetten</button>}
+      </div>
+      <textarea id="system-prompt" className="control prompt-editor" rows={14} maxLength={20000} required spellCheck="false"
+        value={text} onChange={(event) => { setText(event.target.value); setSaved(false) }} aria-describedby="system-prompt-scope" />
+      <p id="system-prompt-scope" className="field-note">Geldt voor alle studenten, in elk nieuw antwoord.</p>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <div className="prompt-actions">
+        <p className={'field-status' + (saved ? ' saved' : '')} role="status">{busy ? 'Opslaan…' : saved ? 'Opgeslagen' : ''}</p>
+        {changed && <button type="button" className="pill" disabled={busy} onClick={() => setText(current)}>Wijzigingen weggooien</button>}
+        <button className="pill primary" disabled={busy || !changed || !text.trim()}>Opslaan</button>
+      </div>
+      {confirming && (
+        <Dialog title="Standaard terugzetten?" busy={busy} onClose={() => setConfirming(false)}>
+          <p>De sparringpartner gebruikt dan weer de standaardinstructies, voor alle studenten. De aangepaste tekst gaat verloren.</p>
+          {error && <p className="notice error" role="alert">{error}</p>}
+          <div className="confirm-actions">
+            <button type="button" className="pill" disabled={busy} onClick={() => setConfirming(false)}>Annuleren</button>
+            <button type="button" className="pill primary" disabled={busy} onClick={() => save(null)}>{busy ? 'Terugzetten…' : 'Terugzetten'}</button>
+          </div>
+        </Dialog>
+      )}
+    </form>
+  )
+}
+
 function Models({ tasks, onTasksChange }) {
   const [settings, setSettings] = useState(null)
   const [saving, setSaving] = useState(null)  // { field, text }: "Opslaan…" of "Opgeslagen" onder het veld dat je koos
@@ -282,6 +333,10 @@ function Models({ tasks, onTasksChange }) {
           {status('image_model')}
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
+      </Section>
+
+      <Section id="settings-prompt" title="Systeemprompt">
+        <SystemPrompt settings={settings} onSaved={setSettings} />
       </Section>
 
       <Section id="settings-add-model" title="Taalmodel toevoegen">

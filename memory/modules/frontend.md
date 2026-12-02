@@ -12,7 +12,7 @@
 - `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md).
 - `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` (taal- en beeldmodel
   kiezen, `AddModel` controleert de naam tijdens typen via `/api/settings/chat-models/check`), `Servers`,
-  `AccountSettings` (uitloggen, 2FA aan/uit, account verwijderen) met eigen `Dialog` (native `<dialog>`, padding op
+  `SystemPrompt` (V29, systeemprompt voor het hele platform, reset met bevestiging), `AccountSettings` (uitloggen, 2FA aan/uit, account verwijderen) met eigen `Dialog` (native `<dialog>`, padding op
   `.dialog-body` zodat alleen een klik naast het venster sluit).
 - 2FA-routes geven 401 op een fout wachtwoord: roep ze aan met `keepSession: true` (`request()` in portfolio.js),
   anders logt de app uit. Aan- en uitzetten trekken alle sessies in: daarna altijd "Opnieuw inloggen" tonen.

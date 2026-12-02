@@ -2,6 +2,19 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V29 - 2026-12-02
+- Systeemprompt aanpasbaar in Instellingen, voor het hele platform. Nieuwe tabel `platform_settings` (key/value,
+  `store.system_prompt()` / `set_system_prompt()`); geen rij = `sparring.SYSTEM` uit de code. `sparring.run` gebruikt
+  `store.system_prompt() or SYSTEM`; `NO_LORA` en `EMPTY_PORTFOLIO` komen er nog steeds achter.
+- `GET/PUT /api/settings` (`app/routes/ai.py`): velden `system_prompt` en `default_system_prompt`. Leeg, null of gelijk
+  aan de standaard = rij weg (terug naar standaard). Max 20.000 tekens. Iedereen mag hem aanpassen (geen admins,
+  `shortcut:`-commentaar).
+- Frontend `pages/Settings.jsx`: sectie "Systeemprompt" (`SystemPrompt`): textarea `.prompt-editor`, label
+  Standaard/Aangepast, Opslaan, Wijzigingen weggooien, en "Standaard terugzetten" met bevestigingsdialoog.
+  CSS `.prompt-editor`, `.prompt-actions` in `styles.css`.
+- `tests/test_conversations.py`: `IMAGES` miste Z-Image Turbo (sinds commit 228d3da), daardoor faalde de test al.
+- Check: `.venv/Scripts/python -m unittest tests.test_sparring tests.test_conversations`
+
 ## V28 - 2026-12-02
 - Knop "Dat herken ik niet" werkte niet met Qwen3.8-27B (V27): `sparring.run` zette `REJECT_HINT` als tweede
   system-bericht achteraan, en de chat-template van Qwen3.8 weigert dat ("System message must be at the beginning").

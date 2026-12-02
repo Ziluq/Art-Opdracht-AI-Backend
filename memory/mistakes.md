@@ -72,3 +72,5 @@
   message must be at the beginning"). `sparring.run` zet `REJECT_HINT` als tweede system-bericht achteraan, dus de knop
   "Dat herken ik niet" gaf dan een fout (V28: hint nu achter het user-bericht). Bij een modelwissel: test die knop.
   Vergelijking 5x per situatie: scratchpad `compare.py` (niet in git).
+- **2026-12-02** — Tests draaien met `.venv/Scripts/python`, niet met de globale `python` (mist fastapi).
+  `test_conversations` raakt de echte `platform_settings`: de test bewaart en herstelt de systeemprompt zelf.

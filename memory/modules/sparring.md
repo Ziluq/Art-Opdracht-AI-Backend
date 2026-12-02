@@ -92,3 +92,6 @@ _Last updated: 2026-12-02, Z-Image Turbo (V24)._
 - Ook getest 2026-12-02: `...:UD-Q2_K_XL` (10,9 GB) draait ook: zelfde 3 tests goed, ~70 tok/s, 10,4 GB in VRAM.
 - V27: `CHAT_MODEL` in `.env`/`.env.example` = `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q2_K_XL`. Met app-`OPTIONS`
   (num_ctx 16384) 11,0 GB, helemaal op de GPU. Code-default in `sparring.py` is nog `qwen3-vl:8b`.
+- V29: de systeemprompt staat aanpasbaar in de database (`platform_settings`, key `system_prompt`, voor iedereen).
+  `run` gebruikt `store.system_prompt() or SYSTEM`. `SYSTEM` in de code blijft de standaard (resetknop). Uitleg.jsx
+  beschrijft de standaard; een aangepaste prompt kan daarvan afwijken.

@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     lora_id BIGINT REFERENCES loras(id) ON DELETE SET NULL, messages JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL
 );
+-- Instellingen voor het hele platform, bv. key 'system_prompt'. Geen rij = de standaard uit de code.
+CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Het taalmodel dat de student in Instellingen koos. NULL = de standaard (sparring.CHAT_MODEL).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_model TEXT;
 -- Het beeldmodel uit Instellingen, voor beelden zonder LoRA en nieuwe trainingen. NULL = trainer.BASE_MODEL.
@@ -300,6 +302,21 @@ def image_model(user_id):
 
 def set_image_model(user_id, model):
     _run("UPDATE users SET image_model = %s WHERE id = %s", model, user_id)
+
+
+def system_prompt():
+    """De systeemprompt voor iedereen, of None voor de standaard (sparring.SYSTEM)."""
+    rows = _all("SELECT value FROM platform_settings WHERE key = 'system_prompt'")
+    return rows[0]["value"] if rows else None
+
+
+def set_system_prompt(text):
+    """None = terug naar de standaard."""
+    if text is None:
+        _run("DELETE FROM platform_settings WHERE key = 'system_prompt'")
+    else:
+        _run("INSERT INTO platform_settings (key, value) VALUES ('system_prompt', %s)"
+             " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", text)
 
 
 # --- gesprekken met de sparringpartner

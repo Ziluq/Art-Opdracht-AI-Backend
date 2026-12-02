@@ -15,7 +15,8 @@ from main import app
 
 PASSWORD = "Test-wachtwoord-123!"
 MODELS = ["qwen3-vl:2b", "qwen3-vl:2b-instruct"]
-IMAGES = [{"id": trainer.SD15, "label": "Stable Diffusion 1.5"}, {"id": "Qwen/Qwen-Image-2.1", "label": "Qwen-Image 2.1"}]
+IMAGES = [{"id": trainer.SD15, "label": "Stable Diffusion 1.5"}, {"id": "Qwen/Qwen-Image-2.1", "label": "Qwen-Image 2.1"},
+          {"id": "Tongyi-MAI/Z-Image-Turbo", "label": "Z-Image Turbo"}]
 QWEN = "Qwen/Qwen-Image-2.1"
 
 
@@ -33,6 +34,8 @@ class ConversationsTest(unittest.TestCase):
                 token = client.post("/auth/login", json={"username": name, "password": PASSWORD}).json()
                 headers.append({"Authorization": "Bearer " + token["access_token"]})
             a, b = headers
+            original = store.system_prompt()  # de echte database: na de test terugzetten
+            store.set_system_prompt(None)
             try:
                 # Gesprek van A: B ziet het niet in de lijst, kan het niet openen, beantwoorden of verwijderen.
                 conv = client.post("/api/conversations", headers=a, json={}).json()
@@ -64,7 +67,8 @@ class ConversationsTest(unittest.TestCase):
                 start = client.get("/api/settings", headers=a).json()
                 self.assertEqual(start, {"chat_model": None, "default_chat_model": sparring.CHAT_MODEL,
                                          "chat_models": MODELS, "image_model": None,
-                                         "default_image_model": trainer.BASE_MODEL, "image_models": IMAGES})
+                                         "default_image_model": trainer.BASE_MODEL, "image_models": IMAGES,
+                                         "system_prompt": None, "default_system_prompt": sparring.SYSTEM})
                 saved = client.put("/api/settings", headers=a, json={"chat_model": "qwen3-vl:2b-instruct"})
                 self.assertEqual(saved.json()["chat_model"], "qwen3-vl:2b-instruct")
                 self.assertEqual(client.get("/api/settings", headers=a).json()["chat_model"], "qwen3-vl:2b-instruct")
@@ -86,6 +90,19 @@ class ConversationsTest(unittest.TestCase):
                 self.assertEqual(trainer.chosen_model(user_a), QWEN)
                 store.set_image_model(user_a, "oud/model-van-v17")  # oude keuze buiten de lijst: de standaard
                 self.assertEqual(trainer.chosen_model(user_a), trainer.BASE_MODEL)
+
+                # Systeemprompt: voor iedereen tegelijk; leeg, null of gelijk aan de standaard = terug naar de standaard.
+                saved = client.put("/api/settings", headers=a, json={"system_prompt": "  Wees kort.  "}).json()
+                self.assertEqual((saved["system_prompt"], saved["chat_model"]), ("Wees kort.", "qwen3-vl:2b"))
+                self.assertEqual(client.get("/api/settings", headers=b).json()["system_prompt"], "Wees kort.")
+                self.assertEqual(client.put("/api/settings", headers=a, json={"image_model": None}).json()["system_prompt"],
+                                 "Wees kort.")  # ander veld opslaan laat de prompt staan
+                self.assertIsNone(client.put("/api/settings", headers=b, json={"system_prompt": None}).json()["system_prompt"])
+                for same in ("", "   ", sparring.SYSTEM):
+                    client.put("/api/settings", headers=a, json={"system_prompt": "x"})
+                    self.assertIsNone(client.put("/api/settings", headers=a, json={"system_prompt": same}).json()["system_prompt"])
+                too_long = client.put("/api/settings", headers=a, json={"system_prompt": "x" * 20001})
+                self.assertEqual(too_long.status_code, 422)
 
                 # Model toevoegen: een taak in de wachtrij; wat er al is of al komt geeft 409, rare namen 422.
                 added = client.post("/api/settings/chat-models", headers=a, json={"name": "nieuw-model"})
@@ -119,6 +136,7 @@ class ConversationsTest(unittest.TestCase):
                 chat_models.assert_awaited_once_with(0)  # host 2 stond uit: niet gevraagd
                 self.assertEqual(client.get("/api/servers").status_code, 401)
             finally:
+                store.set_system_prompt(original)
                 for h in headers:
                     client.delete("/auth/me", headers=h)
 

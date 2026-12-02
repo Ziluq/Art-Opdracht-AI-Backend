@@ -141,6 +141,9 @@ class SettingsIn(BaseModel):
     # None of "" = de standaard. Een veld dat niet meekomt, blijft zoals het was.
     chat_model: str | None = Field(None, max_length=200)
     image_model: str | None = Field(None, max_length=200)
+    # Voor het hele platform, niet per student. None, "" of gelijk aan de standaard = de standaard.
+    # shortcut: iedereen mag hem aanpassen (er zijn geen admins); een admin-rol erbij als dat misgaat.
+    system_prompt: str | None = Field(None, max_length=20000)
 
 
 class ChatModelIn(BaseModel):
@@ -168,7 +171,8 @@ async def get_settings(user_id: User):
     return {"chat_model": store.chat_model(user_id), "default_chat_model": sparring.CHAT_MODEL,
             "chat_models": await _chat_models(), "image_model": store.image_model(user_id),
             "default_image_model": trainer.BASE_MODEL,
-            "image_models": [{"id": k, "label": v["label"]} for k, v in trainer.IMAGE_MODELS.items()]}
+            "image_models": [{"id": k, "label": v["label"]} for k, v in trainer.IMAGE_MODELS.items()],
+            "system_prompt": store.system_prompt(), "default_system_prompt": sparring.SYSTEM}
 
 
 @router.put("/settings")
@@ -183,6 +187,9 @@ async def save_settings(user_id: User, body: SettingsIn):
         store.set_chat_model(user_id, chat)
     if "image_model" in sent:
         store.set_image_model(user_id, image)
+    if "system_prompt" in sent:
+        prompt = (body.system_prompt or "").strip()
+        store.set_system_prompt(prompt if prompt and prompt != sparring.SYSTEM else None)
     return await get_settings(user_id)
 
 

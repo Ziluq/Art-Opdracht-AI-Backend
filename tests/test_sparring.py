@@ -32,7 +32,9 @@ def not_found():
 class Fake:
     """Het model geeft achter elkaar deze antwoorden; elke chat-aanroep wordt bewaard."""
 
-    def __init__(self, replies, lora=LORA, chat_model=None, messages=None, works=WORKS, image_model=None):
+    def __init__(self, replies, lora=LORA, chat_model=None, messages=None, works=WORKS, image_model=None,
+                 system_prompt=None):
+        self.system_prompt = system_prompt
         self.replies, self.chats, self.saved = list(replies), [], []
         self.conv = {"id": "c" * 32, "lora_id": lora and lora["id"],
                      "messages": messages or [{"role": "user", "content": "Wat zie je?"}]}
@@ -59,6 +61,7 @@ class Fake:
             patch.object(sparring.store, "list_works", return_value=self.works),
             patch.object(sparring.store, "chat_model", return_value=self.chat_model),
             patch.object(sparring.store, "image_model", return_value=self.image_model),
+            patch.object(sparring.store, "system_prompt", return_value=self.system_prompt),
             patch.object(sparring.store, "add_generation"),
             patch.object(sparring.store, "set_work_analysis"),
             patch.object(sparring.store, "add_messages", side_effect=lambda u, c, new: self.saved.extend(new)),
@@ -177,6 +180,15 @@ class SparringTest(unittest.TestCase):
         met_werk = Fake([answer()], messages=[{"role": "user", "content": "Hoi"}])
         met_werk.run()
         self.assertNotIn(sparring.EMPTY_PORTFOLIO.strip(), met_werk.chats[0]["messages"][0]["content"])
+
+    def test_eigen_systeemprompt_vervangt_de_standaard_en_de_feiten_blijven(self):
+        fake = Fake([answer()], lora=None, works=[], system_prompt="Eigen prompt.")
+        fake.run()
+        system = fake.chats[0]["messages"][0]
+        self.assertEqual(system, {"role": "system", "content": "Eigen prompt." + sparring.NO_LORA + sparring.EMPTY_PORTFOLIO})
+        standaard = Fake([answer()])
+        standaard.run()
+        self.assertEqual(standaard.chats[0]["messages"][0]["content"], sparring.SYSTEM)
 
     def test_tool_als_tekst_wordt_een_eerlijk_antwoord(self):
         # Gezien: "Genereer_beelden met prompt: 'a cat', sterkte [0]. Wat vind je van deze afbeelding?" zonder beeld.
