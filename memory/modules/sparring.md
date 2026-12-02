@@ -55,7 +55,12 @@
   werktitels. `qwen3-vl:4b-instruct` is het kleinste dat de tools gebruikt (~20-30 s per vraag met beelden).
   Het praat soms over "de student" in de derde persoon en toont niet altijd uit zichzelf bewijs.
 
-_Last updated: 2026-12-01, vaste beeldmodellen en catalogus (V20)._
+- V24: Z-Image Turbo in `IMAGE_MODELS`. Een model mag `guidance_scale` hebben; `generate_params` stuurt het dan mee
+  (ZImagePipeline-standaard is 5.0, Turbo wil 0). ai-toolkit-presets per model staan in
+  `extensions_built_in/diffusion_models/ui.tsx` van ostris/ai-toolkit (`name: "zimage:turbo"` + `defaults`): daar de
+  model-blok-velden voor een nieuw model vandaan halen. De node draait ai-toolkit commit beb9482 (kent zimage:turbo).
+
+_Last updated: 2026-12-02, Z-Image Turbo (V24)._
 
 - Vergelijking 2026-12-01 (V21-code, LoRA "Van Gogh", 2 vragen x 5, echte beelden): `qwen3-vl:8b-instruct` 10/10 een
   beeld, ~14 s per vraag, 1/10 antwoord met een taalfout, antwoorden gaan over wat in het beeld staat.

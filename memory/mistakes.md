@@ -65,3 +65,6 @@
   roept vaker tools aan als het er al een in het gesprek ziet.
 - **2026-12-01** — `load_dotenv()` in een script buiten de repo zoekt vanaf de map van het script: gebruik
   `load_dotenv(".env")` en draai vanuit de repo.
+- **2026-12-02** — Een nieuw beeldmodel past alleen als de HF-repo een `model_index.json` heeft (de beeldserver doet
+  `DiffusionPipeline.from_pretrained`, diffusers 0.42.1). ComfyUI-repo's (`*-comfy`, losse safetensors) en
+  modular-repo's (`modular_model_index.json`, zoals FLUX.3 Klein) laden niet. Check ook `gated` en VRAM vóór je begint.

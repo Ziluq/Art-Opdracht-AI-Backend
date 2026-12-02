@@ -130,6 +130,15 @@ class SparringTest(unittest.TestCase):
             self.assertEqual(fake.generate.await_args.args[1], expected)
             self.assertEqual(fake.generate.await_args.kwargs["size"], size)
 
+    def test_z_image_turbo_krijgt_guidance_0_de_andere_modellen_niets(self):
+        # Zonder guidance_scale gebruikt diffusers 5.0: bij Turbo (gedistilleerd) traag en lelijk.
+        for choice, guidance in (("Tongyi-MAI/Z-Image-Turbo", 0.0), (trainer.SD15, None)):
+            fake = Fake([tools(call("genereer_beelden", prompt="a sea", sterktes=[0])), answer()], lora=None,
+                        image_model=choice)
+            fake.run()
+            self.assertEqual(fake.generate.await_args.kwargs.get("guidance_scale"), guidance)
+        self.assertEqual(trainer.generate_params("Tongyi-MAI/Z-Image-Turbo")["steps"], 9)
+
     def test_het_taalmodel_van_de_student(self):
         fake = Fake([answer()], chat_model="klein:1b")
         fake.run()

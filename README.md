@@ -50,7 +50,7 @@ chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één w
 - **Trainen** (`app/util/trainer.py`): de gekozen werken gaan met een caption (triggerwoord, titel, beschrijving,
   tags) als dataset naar ai-toolkit. De node blijft bezet tot de LoRA in `LORA_DIR` staat en in `loras`.
   Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`. De beeldmodellen zijn een
-  vaste lijst in `trainer.IMAGE_MODELS` (nu SD 1.5 en Qwen-Image-2.1): per model de beeldmaat en stappen om te
+  vaste lijst in `trainer.IMAGE_MODELS` (nu SD 1.5, Qwen-Image-2.1 en Z-Image Turbo): per model de beeldmaat, stappen (en guidance) om te
   genereren en de ai-toolkit-instellingen om te trainen (1000 stappen). Een nieuw beeldmodel = daar een regel erbij.
 - **Sparringpartner** (`app/util/sparring.py`): een `chat`-taak beantwoordt de laatste vraag in een gesprek.
   Het taalmodel (`CHAT_MODEL`, standaard `qwen3-vl:8b`: ziet beelden en roept tools aan) krijgt drie tools:
@@ -104,7 +104,7 @@ Vul daarna `.env` in:
 | `MFA_ENCRYPTION_KEY` | Fernet-sleutel voor 2FA-geheimen; eenmalig maken, daarna niet meer wijzigen |
 | `CHAT_MODEL` | Standaard Ollama-model van de sparringpartner (standaard `qwen3-vl:8b`). Moet tools en beelden ondersteunen. Een student kan in Instellingen een ander geschikt model kiezen |
 | `INFERENCE_PORT` | Poort van de beeldserver op de nodes (standaard 8000). Bv. 8001 als backend en GPU-stack op één machine draaien |
-| `IMAGE_MODEL` | Het standaard-beeldmodel (een student kan in Instellingen een ander kiezen): `stable-diffusion-v1-5/stable-diffusion-v1-5` (standaard, 512x512) of `Qwen/Qwen-Image-2.1` (1024x1024, 24 GB GPU). Moet in `trainer.IMAGE_MODELS` staan, anders start de backend niet. Een LoRA van vóór een modelwissel blijft op zijn eigen basismodel genereren |
+| `IMAGE_MODEL` | Het standaard-beeldmodel (een student kan in Instellingen een ander kiezen): `stable-diffusion-v1-5/stable-diffusion-v1-5` (standaard, 512x512), `Qwen/Qwen-Image-2.1` (1024x1024, 24 GB GPU) of `Tongyi-MAI/Z-Image-Turbo` (1024x1024, 9 stappen, guidance 0, past op 16 GB). Moet in `trainer.IMAGE_MODELS` staan, anders start de backend niet. Een LoRA van vóór een modelwissel blijft op zijn eigen basismodel genereren |
 
 **Alles op één machine (getest met een RX 7800 XT, 16 GB):** de GPU-stack uit de inference-repo met
 `PORT=8001 docker compose -f compose.amd.yaml --profile wsl up -d`, dan hier `docker compose up -d --build` met

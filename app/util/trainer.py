@@ -33,6 +33,16 @@ IMAGE_MODELS = {
         "train": ({"name_or_path": "Qwen/Qwen-Image-2.1", "arch": "qwen_image_2", "quantize": True, "quantize_te": True},
                   "flowmatch", [512, 768], 3.0),
     },
+    # Turbo is gedistilleerd: 9 stappen (= 8 echte), guidance 0 (diffusers' standaard 5.0 maakt het traag en lelijk).
+    # Trainen via ai-toolkit's preset "zimage:turbo" met training-adapter, anders gaat de distillatie kapot.
+    "Tongyi-MAI/Z-Image-Turbo": {  # past op 16 GB
+        "label": "Z-Image Turbo", "size": "1024x1024", "steps": 9, "guidance_scale": 0.0,
+        "train": ({"name_or_path": "Tongyi-MAI/Z-Image-Turbo", "arch": "zimage:turbo", "quantize": True,
+                   "quantize_te": True, "qtype": "qfloat8", "low_vram": True,
+                   "assistant_lora_path":
+                       "ostris/zimage_turbo_training_adapter/zimage_turbo_training_adapter_v2.safetensors"},
+                  "flowmatch", [512, 768], 1.0),  # ai-toolkit trekt 1 af: sample-guidance 1 = 0
+    },
 }
 # Het standaard-beeldmodel. Een student kan in Instellingen een ander kiezen (store.image_model); dat geldt
 # voor beelden zonder LoRA en nieuwe trainingen. Elke LoRA onthoudt zijn basismodel en genereert daarop.
@@ -45,9 +55,10 @@ POLL_SECONDS = 15
 
 
 def generate_params(model):
-    """Beeldmaat en stappen voor dit model. Een oude LoRA op een model buiten de lijst krijgt die van de standaard."""
+    """Beeldmaat, stappen en (als het model er een nodig heeft) guidance. Een oude LoRA op een model buiten de lijst
+    krijgt die van de standaard."""
     m = IMAGE_MODELS.get(model, IMAGE_MODELS[BASE_MODEL])
-    return {"size": m["size"], "steps": m["steps"]}
+    return {k: m[k] for k in ("size", "steps", "guidance_scale") if k in m}
 
 
 def chosen_model(user_id):

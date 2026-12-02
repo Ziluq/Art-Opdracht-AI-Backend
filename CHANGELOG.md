@@ -2,6 +2,18 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V24 - 2026-12-02
+- Nieuw vast beeldmodel Z-Image Turbo: `app/util/trainer.py` `IMAGE_MODELS["Tongyi-MAI/Z-Image-Turbo"]`, 1024x1024,
+  9 stappen (= 8 echte), `guidance_scale` 0.0. Trainen met ai-toolkit-preset `arch: "zimage:turbo"` + training-adapter
+  `ostris/zimage_turbo_training_adapter/..._v2.safetensors`, qfloat8, low_vram, resoluties [512, 768].
+- `generate_params(model)` geeft nu ook `guidance_scale` mee als het model er een heeft: diffusers' `ZImagePipeline`
+  gebruikt anders 5.0, fout voor een gedistilleerd model. SD 1.5 en Qwen krijgen niets extra's.
+- Waarom niet FLUX.3 Klein (gevraagd): de ComfyUI-repo heeft geen `model_index.json`, de originele laadt alleen met
+  `ModularPipeline` uit diffusers git main (beeldserver staat op 0.42.1), is gated en vraagt ~31 GB.
+- README: modellenlijst en `IMAGE_MODEL`-rij.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_sparring` (nieuwe test faalt op de oude code).
+  Live beeld en training op de GPU-node: nog niet gedaan, node was offline.
+
 ## V23 - 2026-12-01
 - Elke observatie krijgt bewijs (Trello "Observaties onderbouwen met eigen werk"): `app/util/sparring.py`
   `_Turn.evidence(answer)`. Heeft een antwoord geen beelden (niet bij "Dat herken ik niet", leeg portfolio of
