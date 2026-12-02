@@ -1,6 +1,6 @@
 import { imageUrl } from '../services/auth.js'
 import { useEffect, useRef, useState } from 'react'
-import { PageHeading, TaskProgress } from '../components.jsx'
+import { Disclosure, TaskProgress } from '../components.jsx'
 import {
   cancelTask, deleteLora, listLoras, maxWorks, minWorks, renameLora, startTraining, trainableImage,
 } from '../services/ai.js'
@@ -48,7 +48,6 @@ function NewLora({ works, loading, defaultName, onStarted }) {
   return (
     <form className="panel style-panel" aria-labelledby="new-lora" onSubmit={start}>
       <h2 id="new-lora">Nieuwe LoRA trainen</h2>
-      <p className="subtitle">Klik op een werk om het mee te nemen of eruit te laten.</p>
       {works.length ? (
         <ul className="pick-grid">
           {works.map((work) => {
@@ -66,23 +65,21 @@ function NewLora({ works, loading, defaultName, onStarted }) {
             )
           })}
         </ul>
-      ) : <p className="empty-state">Je portfolio is nog leeg. <a className="text-link" href="#/portfolio">Voeg eerst werk toe</a>.</p>}
+      ) : <p className="empty-state">Je portfolio is nog leeg. Voeg eerst werk toe.</p>}
       <div className="form-fields style-fields">
         <label>Naam van de LoRA
           <input value={name ?? defaultName} maxLength="60" onChange={(event) => setName(event.target.value)} />
         </label>
       </div>
-      <p className={'subtitle mt-3' + (enough ? '' : ' warn')} aria-live="polite">
+      <p className={'subtitle tabular mt-3' + (enough ? '' : ' warn')} aria-live="polite">
         {chosen.length} van {works.length} werken gaan mee. Kies er {minWorks} tot {maxWorks}.
         {trainable.length < works.length && ' GIF en AVIF kunnen niet mee.'}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-        <p className="subtitle">Een training duurt ongeveer 20 tot 30 minuten. Beelden die je in die tijd aanvraagt, komen daarna.</p>
-        <button className="pill primary" disabled={starting || !enough || !finalName}>
-          {starting ? 'Training starten…' : '✦ Start training'}
-        </button>
-      </div>
+      <button className="pill mt-4" disabled={starting || !enough || !finalName}
+        title="Duurt ongeveer 20 tot 30 minuten. Vragen aan je sparringpartner wachten zolang.">
+        {starting ? 'Training starten…' : 'Start training'}
+      </button>
     </form>
   )
 }
@@ -125,7 +122,7 @@ function LoraRow({ lora, onChange }) {
           </form>
         ) : <h3>{lora.name}</h3>}
         <p className="subtitle">{lora.work_count} werken · {dateFormat.format(new Date(lora.created_at))} · versie {lora.sha256.slice(0, 8)}</p>
-        {confirming && <p className="subtitle mt-2">De LoRA verdwijnt. Beelden die je ermee hebt gemaakt blijven bewaard.</p>}
+        {confirming && <p className="subtitle mt-2">De LoRA verdwijnt. Je gesprekken blijven bewaard, maar zonder deze LoRA.</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -135,7 +132,7 @@ function LoraRow({ lora, onChange }) {
           </button>
           <button type="button" className="pill" disabled={busy} autoFocus onClick={() => setConfirming(false)}>LoRA houden</button>
         </> : <>
-          <a className="pill primary" href={'#/atelier/lora/' + lora.id}>✦ Maak een beeld</a>
+          <a className="pill" href={'#/sparring/lora/' + lora.id}>Spar hierover</a>
           {!editing && <button type="button" className="pill" onClick={() => setEditing(true)}>Hernoem</button>}
           <button type="button" className="text-link" onClick={() => setConfirming(true)}>Verwijder</button>
         </>}
@@ -181,11 +178,19 @@ export default function Loras({ works, loading, tasks, onTasksChange }) {
 
   useEffect(refresh, [completed])  // een training klaar = een nieuwe LoRA
 
+  // Zonder werk valt er niets te trainen: dan alleen tonen als er nog LoRA's of trainingen van vroeger zijn.
+  if (!works.length && !loading && !loras?.length && !open.length) return null
+
   return (
-    <section>
-      <PageHeading title="Mijn LoRA’s" subtitle="Train een LoRA op werk uit je portfolio en maak er nieuw werk mee." />
+    <section className="lora-section" id="loras" aria-labelledby="loras-heading">
+      <div className="gallery-heading">
+        <h2 id="loras-heading">Mijn LoRA’s</h2>
+        <Disclosure summary="Wat is een LoRA?" className="mt-2">
+          <p>Een LoRA leert wat er steeds terugkomt in de werken die je kiest. Je sparringpartner gebruikt hem als spiegel.</p>
+        </Disclosure>
+      </div>
       <div className="styles-grid">
-        <NewLora works={works} loading={loading} defaultName={'LoRA ' + ((loras?.length ?? 0) + open.length + 1)} onStarted={onTasksChange} />
+        {(works.length > 0 || loading) && <NewLora works={works} loading={loading} defaultName={'LoRA ' + ((loras?.length ?? 0) + open.length + 1)} onStarted={onTasksChange} />}
         <div className="grid content-start gap-5">
           {open.length > 0 && (
             <section className="panel style-panel" aria-labelledby="trainings">
@@ -193,8 +198,8 @@ export default function Loras({ works, loading, tasks, onTasksChange }) {
               <ul>{open.map((task) => <TrainingRow key={task.id} task={task} onChange={onTasksChange} />)}</ul>
             </section>
           )}
-          <section className="panel style-panel" aria-labelledby="loras">
-            <h2 id="loras">Jouw LoRA’s</h2>
+          <section className="panel style-panel" aria-labelledby="lora-list">
+            <h2 id="lora-list">Jouw LoRA’s</h2>
             {loadError ? <p className="error" role="alert">Je LoRA’s konden niet worden geladen. Ververs de pagina om het opnieuw te proberen.</p>
               : loras === null ? <p className="subtitle">LoRA’s laden…</p>
               : loras.length ? <ul>{loras.map((lora) => <LoraRow key={lora.id} lora={lora} onChange={refresh} />)}</ul>

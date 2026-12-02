@@ -20,7 +20,7 @@ HOSTS = [
     if h
 ]
 NODES = range(len(HOSTS))
-PORT = 8000
+PORT = int(os.environ.get("INFERENCE_PORT", 8000))  # anders als de backend op dezelfde machine al 8000 heeft
 LORA_DIR = Path(os.environ.get("LORA_DIR", "data/loras"))
 
 client = httpx.AsyncClient(

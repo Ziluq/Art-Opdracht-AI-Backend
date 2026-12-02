@@ -5,12 +5,16 @@ kunnen (firewall/VPN).
 """
 
 import asyncio
-import os
+import json
+import logging
+import re
+import time
 
 import httpx
 
 from app.util.inference.imagegen import HOSTS, NODES
 
+log = logging.getLogger(__name__)
 PORT = 11434
 
 client = httpx.AsyncClient(timeout=300)  # eerste vraag laadt het model, dat duurt even
@@ -31,16 +35,92 @@ async def _get(node, path):
 
 
 async def chat(node, model, messages, **extra):
-    """messages: [{"role": "user", "content": "..."}]. extra gaat mee, bv. options={...} of format="json"."""
+    """messages: [{"role": "user", "content": "...", "images": [b64]?}]. extra gaat mee, bv. tools=[...],
+    think=False of format="json". Geeft het antwoordbericht: {"role", "content", "tool_calls"?}."""
     r = await client.post(
         _url(node, "/api/chat"), json={"model": model, "messages": messages, "stream": False, **extra}
     )
     r.raise_for_status()
-    return r.json()["message"]["content"]
+    return r.json()["message"]
 
 
 async def models(node):
     return [m["name"] for m in (await _get(node, "/api/tags"))["models"]]
+
+
+async def suitable(node, model):
+    """Kan de sparringpartner dit model gebruiken? Het moet tools aanroepen en beelden zien."""
+    r = await client.post(_url(node, "/api/show"), json={"model": model})
+    return r.status_code == 200 and {"tools", "vision"} <= set(r.json().get("capabilities", []))
+
+
+async def chat_models(node):
+    names = await models(node)
+    ok = await asyncio.gather(*(suitable(node, m) for m in names))
+    return [m for m, good in zip(names, ok) if good]
+
+
+LIBRARY_URL = "https://ollama.com/search?c=vision&c=tools&page={}"  # alleen modellen met beelden én tools
+LIBRARY_SECONDS = 24 * 3600
+LIBRARY_PAGES = 30  # noodrem als ollama.com nooit een lege pagina geeft
+_library = (0.0, [])  # (wanneer opgehaald, namen)
+
+
+def _parse_library(html):
+    """Namen met maat uit een zoekpagina van ollama.com, bv. ["qwen3-vl:4b", "qwen3-vl:8b"]. Geen maat-tag = kale
+    naam; modellen met tag "cloud" draaien niet op onze GPU en slaan we over."""
+    names = []
+    for block in html.split('href="/library/')[1:]:
+        name, block = block.split('"', 1)[0], block.split("</a>", 1)[0]
+        if ">cloud<" in block:
+            continue
+        sizes = re.findall(r"bg-\[#ddf4ff\][^>]*>\s*([\w.-]+)\s*<", block)
+        names += [f"{name}:{s}" for s in sizes] or [name]
+    return names
+
+
+async def library():
+    """Taalmodellen uit de Ollama-bibliotheek die de sparringpartner kan gebruiken, een dag gecachet.
+    shortcut: HTML van ollama.com uitlezen (er is geen API); verandert de opmaak, dan wordt de lijst leeg en blijft
+    toevoegen met de hand werken. Mislukt ophalen: de vorige lijst."""
+    global _library
+    fetched, names = _library
+    if time.monotonic() - fetched < LIBRARY_SECONDS and names:
+        return names
+    found = []
+    try:
+        for page in range(1, LIBRARY_PAGES + 1):
+            # Zonder HX-Request stuurt ollama.com elke pagina na de eerste terug naar pagina 1.
+            r = await client.get(LIBRARY_URL.format(page), headers={"HX-Request": "true"}, timeout=20)
+            r.raise_for_status()
+            new = _parse_library(r.text)
+            if not new:
+                break
+            found += new
+    except httpx.HTTPError as e:
+        log.warning("Ollama-bibliotheek niet opgehaald: %s", e)
+        return names
+    _library = (time.monotonic(), list(dict.fromkeys(found)))
+    return _library[1]
+
+
+async def pull(node, model, progress):
+    """Downloadt het model naar de node. progress(0..1) na elke stap. Geeft Ollama's fouttekst of None."""
+    async with client.stream("POST", _url(node, "/api/pull"), json={"model": model}, timeout=None) as r:
+        if r.status_code >= 400:
+            await r.aread()
+            return r.json().get("error", r.text) if r.headers.get("content-type", "").startswith("application/json") else r.text
+        async for line in r.aiter_lines():
+            step = json.loads(line) if line.strip() else {}
+            if "error" in step:
+                return step["error"]
+            if step.get("total"):
+                progress(step.get("completed", 0) / step["total"])
+    return None
+
+
+async def delete(node, model):
+    (await client.request("DELETE", _url(node, "/api/delete"), json={"model": model})).raise_for_status()
 
 
 async def loaded(node):

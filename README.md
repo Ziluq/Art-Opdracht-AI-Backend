@@ -8,26 +8,28 @@ FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-trai
 | Route | Wat |
 |-------|-----|
 | `GET /api/portfolio` | Alle werken, nieuwste eerst |
-| `POST /api/portfolio` | Werk uploaden (multipart: `title`, `image`, optioneel `medium`, `description`, `tags` herhaald) |
+| `POST /api/portfolio` | Werk uploaden (multipart: `image`, optioneel `title` (standaard de bestandsnaam), `medium`, `description`, `tags` herhaald). Eén bestand per aanvraag; de frontend stuurt er veel na elkaar |
 | `GET /api/portfolio/images/<bestand>` | De afbeelding van een werk |
 | `DELETE /api/portfolio/<id>` | Werk en afbeelding verwijderen (`204`, of `404` als het werk niet bestaat) |
-| `GET /api/tasks` | Jouw taken in de GPU-wachtrij: `kind` (`train`, `generate`, `chat`), `status` (`queued`, `running`, `done`, `error`), `queue_position` (0 = volgende), `progress`, `info`, `error`, `result` |
+| `GET /api/tasks` | Jouw taken in de GPU-wachtrij: `kind` (`train`, `chat`), `status` (`queued`, `running`, `done`, `error`), `queue_position` (0 = volgende), `progress`, `info`, `error`, `result` |
 | `DELETE /api/tasks/<id>` | Wachtende taak annuleren, of een klare of mislukte uit de lijst halen (`409` als hij loopt) |
 | `POST /api/trainings` | LoRA trainen: `{"name", "work_ids"}`, 3 tot 30 werken (JPG, PNG of WebP). Geeft een taak |
 | `GET /api/loras` | Getrainde LoRA's |
 | `PATCH /api/loras/<id>` | LoRA hernoemen: `{"name"}` |
-| `DELETE /api/loras/<id>` | LoRA verwijderen (ook van de GPU-nodes) |
-| `GET /api/generations` | Gemaakte beelden met `prompt`, `seed`, `base_model`, `lora_name` en `lora_sha256` |
-| `POST /api/generations` | Beeld maken: `{"lora_id", "prompt", "seed"?}`. Geeft een taak; het klare beeld staat in `result.generation` |
-| `DELETE /api/generations/<id>` | Gemaakt beeld verwijderen |
-| `POST /api/chat` | Vraag aan de sparringpartner: `{"messages", "work_ids"?}` (max. 2 referentiewerken). Geeft een taak; het antwoord staat in `result.reply` |
+| `DELETE /api/loras/<id>` | LoRA verwijderen (ook van de GPU-nodes). Gesprekken met deze LoRA gaan door zonder LoRA |
+| `GET /api/conversations` | Jouw gesprekken met de sparringpartner (`id`, `title`, `lora_id`, `updated_at`), nieuwste eerst |
+| `POST /api/conversations` | Nieuw gesprek: `{"lora_id"?}` (`null` = zonder LoRA). `201` |
+| `GET /api/conversations/<id>` | Gesprek met `messages` (zie hieronder). Andermans gesprek geeft `404` |
+| `POST /api/conversations/<id>/messages` | Vraag stellen: `{"content"}`. Zet het bericht in het gesprek en geeft een `chat`-taak (`202`); `409` als er al een antwoord loopt |
+| `POST /api/conversations/<id>/retry` | Opnieuw antwoorden op de laatste vraag (na een fout), zonder hem dubbel op te slaan. `202`, of `409` |
+| `DELETE /api/conversations/<id>` | Gesprek verwijderen, met de beelden die erin gemaakt zijn (`204`) |
 
 Alle `/api`-routes vragen een sessietoken: `Authorization: Bearer <token>` uit `POST /auth/login`
 (1 uur geldig). Zonder geldig token geeft de route `401`. Alleen `GET /api/portfolio/images/<bestand>`
 accepteert het token ook als `?token=`, omdat een `<img>` geen header kan sturen.
 
 Alles staat in één PostgreSQL-database: accounts (`users`, `auth_sessions`) en de tabellen uit
-`app/util/store.py` (`works`, `loras`, `tasks`, `generations`, `node_services`). Elke rij met een
+`app/util/store.py` (`works`, `loras`, `tasks`, `generations`, `conversations`, `node_services`). Elke rij met een
 `user_id` verwijst naar `users.id`. De afbeelding van een werk staat in
 `PORTFOLIO_DIR/<user_id>/images/<id>.<ext>`. Elke route ziet alleen de gegevens van de ingelogde
 gebruiker (`current_user` in `app/util/users.py`).
@@ -36,22 +38,44 @@ gebruiker (`current_user` in `app/util/users.py`).
 `PORTFOLIO_DIR`, en LoRA-bestanden die geen ander account nog gebruikt.
 ### De GPU-wachtrij
 
-Alles wat een GPU nodig heeft (een LoRA trainen, een beeld maken, een chatvraag) wordt een taak in de tabel
+Alles wat een GPU nodig heeft (een LoRA trainen, een vraag aan de sparringpartner) wordt een taak in de tabel
 `tasks`. `app/util/scheduler.py` draait als achtergrondtaak in de backend en geeft per GPU-node **één taak
 tegelijk**: op volgorde van aanvragen, over alle gebruikers heen, naar de eerste vrije node die de benodigde
 service draait (`nodes.services()`, elke 60 s). Vóór elke taak gaat de GPU leeg voor de andere services. Een beeld
-dat je tijdens een training aanvraagt, wacht dus tot de training klaar is.
+of vraag die je tijdens een training stelt, wacht dus tot de training klaar is.
 
-De stand staat in Postgres. Na een herstart volgt de scheduler een lopende training gewoon verder; een beeld of
+De stand staat in Postgres. Na een herstart volgt de scheduler een lopende training gewoon verder; een
 chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één worker (Docker doet dat al).
 
 - **Trainen** (`app/util/trainer.py`): de gekozen werken gaan met een caption (triggerwoord, titel, beschrijving,
   tags) als dataset naar ai-toolkit. De node blijft bezet tot de LoRA in `LORA_DIR` staat en in `loras`.
-  Basismodel en instellingen staan bovenin `trainer.py` (nu `Qwen/Qwen-Image-2.1`, 1000 stappen, quantized voor 24 GB).
+  Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`. De beeldmodellen zijn een
+  vaste lijst in `trainer.IMAGE_MODELS` (nu SD 1.5 en Qwen-Image-2.1): per model de beeldmaat en stappen om te
+  genereren en de ai-toolkit-instellingen om te trainen (1000 stappen). Een nieuw beeldmodel = daar een regel erbij.
+- **Sparringpartner** (`app/util/sparring.py`): een `chat`-taak beantwoordt de laatste vraag in een gesprek.
+  Het taalmodel (`CHAT_MODEL`, standaard `qwen3-vl:8b`: ziet beelden en roept tools aan) krijgt drie tools:
+  `analyseer_portfolio` (kleurpalet met Pillow + beeldbeschrijving per werk, één keer bewaard in `works.analysis`),
+  `genereer_beelden` (zelfde prompt en seed, één beeld per LoRA-sterkte 0..2; 0 = zonder LoRA) en `toon_beelden`
+  (werken uit het portfolio naast elkaar). Het model wisselt zelf af met de beeldserver op dezelfde GPU.
+  Pull het model eerst op de node: `ollama pull qwen3-vl:8b`. Een chattaak heeft een node nodig met Ollama én de
+  beeldserver.
+- **Modelkeuze** (`GET/PUT /api/settings`, kolom `users.chat_model`): de student kiest in Instellingen uit de
+  Ollama-modellen op de nodes die `tools` én `vision` kunnen. Leeg = `CHAT_MODEL`. Staat het gekozen model niet
+  (meer) op de node, dan antwoordt `CHAT_MODEL`.
+  Beeldmodel (kolom `users.image_model`): kiezen uit `trainer.IMAGE_MODELS`; een oude keuze buiten die lijst telt
+  als `IMAGE_MODEL`. Geldt voor beelden zonder LoRA en nieuwe trainingen; een LoRA maakt beelden op zijn eigen
+  basismodel.
+- **Taalmodel toevoegen** (`POST /api/settings/chat-models`, `app/util/models.py`): elke student kan het, daarna
+  staat het voor iedereen in de lijst. Een taak `chat_model` in de wachtrij doet `ollama pull` op de node (en
+  verwijdert het weer als het geen `tools` + `vision` kan). Zoeken kan in `GET /api/settings/chat-catalog`: de
+  modellen met `vision` + `tools` van ollama.com/search, een dag gecachet in het geheugen (`ollama.library()`).
+- **GPU-servers** (`GET /api/servers`): per host de laatste servicecheck van de scheduler, de taak die er loopt en de
+  gedownloade taal- en beeldmodellen. Staat in Instellingen, voor iedereen.
+- **Berichten** in `conversations.messages`: Ollama-berichten (`role`, `content`, `tool_calls`, `tool_name`) plus
+  `attachments` (`[{kind: "work"|"generation", id, image, label}]`) en `meta` (tool, prompt, seed, sterktes,
+  basismodel) voor de uitleg in de frontend.
 - **Beelden**: komen als `<uuid>.png` in de map van de portfolio-afbeeldingen. Per beeld bewaart `generations` de
-  prompt, de seed, het basismodel en de LoRA-versie (sha256).
-- **Chat**: Ollama met `CHAT_MODEL` uit `scheduler.py` (nu `qwen3:8b`). Pull het model eerst op de node:
-  `ollama pull qwen3:8b`.
+  prompt, de seed, het basismodel, de LoRA-versie (sha256), de sterkte en het gesprek.
 
 ## Setup
 
@@ -78,6 +102,14 @@ Vul daarna `.env` in:
 | `POSTGRES_PASSWORD` | Wachtwoord van de Postgres-container (geen `@ : /`, het staat ook in een URL) |
 | `DATABASE_URL` | Postgres voor een backend buiten Docker, bv. `postgresql://art_ai:<wachtwoord>@127.0.0.1:5432/art_ai` |
 | `MFA_ENCRYPTION_KEY` | Fernet-sleutel voor 2FA-geheimen; eenmalig maken, daarna niet meer wijzigen |
+| `CHAT_MODEL` | Standaard Ollama-model van de sparringpartner (standaard `qwen3-vl:8b`). Moet tools en beelden ondersteunen. Een student kan in Instellingen een ander geschikt model kiezen |
+| `INFERENCE_PORT` | Poort van de beeldserver op de nodes (standaard 8000). Bv. 8001 als backend en GPU-stack op één machine draaien |
+| `IMAGE_MODEL` | Het standaard-beeldmodel (een student kan in Instellingen een ander kiezen): `stable-diffusion-v1-5/stable-diffusion-v1-5` (standaard, 512x512) of `Qwen/Qwen-Image-2.1` (1024x1024, 24 GB GPU). Moet in `trainer.IMAGE_MODELS` staan, anders start de backend niet. Een LoRA van vóór een modelwissel blijft op zijn eigen basismodel genereren |
+
+**Alles op één machine (getest met een RX 7800 XT, 16 GB):** de GPU-stack uit de inference-repo met
+`PORT=8001 docker compose -f compose.amd.yaml --profile wsl up -d`, dan hier `docker compose up -d --build` met
+`INFERENCE_HOSTS=host.docker.internal` en `INFERENCE_PORT=8001`. Kleinste chatmodel dat de tools echt aanroept:
+`qwen3-vl:4b-instruct` (de 2b-modellen antwoorden zonder tools en verzinnen werktitels).
 
 ## Folders
 
@@ -124,7 +156,7 @@ geschikte node met zijn service kiest; nodes die trainen worden overgeslagen.
 | Module | Service | Poort | Waarvoor |
 |--------|---------|-------|----------|
 | `imagegen.py` | eigen inference-server (API key) | 8000 | Beelden genereren met LoRA's |
-| `ollama.py` | Ollama (geen auth) | 11434 | Chat-assistent en sparringpartner |
+| `ollama.py` | Ollama (geen auth) | 11434 | Sparringpartner (taalmodel met tools) |
 | `toolkit.py` | ai-toolkit | 8675 | LoRA's trainen |
 
 Op het lokale netwerk praat de backend gewoon HTTP met de IP's. Zet dan op elke

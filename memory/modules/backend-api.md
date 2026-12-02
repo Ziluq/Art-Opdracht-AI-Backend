@@ -2,9 +2,11 @@
 
 ## Where things live
 - `app/routes/portfolio.py` — werken; `user_dir(user_id)` = `PORTFOLIO_DIR/<users.id>`; `image_extension()`.
-- `app/routes/ai.py` — `/api/tasks`, `/api/trainings`, `/api/loras`, `/api/generations`, `/api/chat`;
+- `app/routes/ai.py` — `/api/tasks`, `/api/trainings`, `/api/loras`, `/api/settings` (taalmodel), `/api/conversations*` (zie sparring.md);
   `drop_lora_file(sha)` haalt een LoRA-bestand weg uit `LORA_DIR` en van de nodes.
-- `app/util/scheduler.py` — één taak per GPU-node; `recover()`, `tick()`, `run()`.
+- `app/util/scheduler.py` — één taak per GPU-node; `SERVICE` (chat = ollama + imagegen, train = toolkit,
+  chat_model = ollama, in `app/util/models.py`),
+  `RUN` (chat -> `sparring.run`), `recover()`, `tick()`, `run()`.
 - `app/util/trainer.py` — LoRA-training via ai-toolkit.
 - `app/util/inference/` — clients: `imagegen.py`, `ollama.py`, `toolkit.py`, `nodes.py`.
 
@@ -13,4 +15,9 @@ Routes zetten taken in `store.tasks`; de scheduler (achtergrondtaak uit de lifes
 Afbeeldingen (uploads en gemaakte beelden) staan in `PORTFOLIO_DIR/<user_id>/images/`; de URL in de
 database is `/api/portfolio/images/<naam>`.
 
-_Last updated: 2026-11-17._
+_Last updated: 2026-11-25, beeld- en chatroutes vervangen door gesprekken._
+
+- Env voor kleine GPU's: `INFERENCE_PORT` (imagegen.PORT), `IMAGE_MODEL` (trainer.BASE_MODEL, moet in
+  `trainer.IMAGE_MODELS` staan; maat/stappen/train-instellingen per model staan daar, V20).
+- `GET /api/servers` (V20): per host `store.services()` + lopende taak + `ollama.models`/`imagegen.models` (alleen als
+  die service aan stond, `wait_for` 10 s; de httpx-clients hebben time-outs tot 300 s). Lokale Docker-test: `INFERENCE_HOSTS=host.docker.internal`.

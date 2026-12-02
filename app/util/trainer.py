@@ -6,6 +6,7 @@ staat in de taak in Postgres, dus na een herstart van de backend volgt de schedu
 
 import asyncio
 import logging
+import os
 import secrets
 import shutil
 import tempfile
@@ -18,13 +19,41 @@ from app.util.inference import toolkit
 
 log = logging.getLogger(__name__)
 
-# Eén basismodel voor alles (zie README inference-server: elke LoRA hoort bij zijn basismodel).
-BASE_MODEL = "Qwen/Qwen-Image-2.1"
-TOOLKIT_MODEL = {"name_or_path": BASE_MODEL, "arch": "qwen_image_2", "quantize": True, "quantize_te": True}  # 4090: 24 GB
-SCHEDULER, RESOLUTION, GUIDANCE, STEPS = "flowmatch", [512, 768], 3.0, 1000  # MVP: snel boven mooi
-GENERATE = {"size": "1024x1024", "steps": 30}
+# De beeldmodellen die je in Instellingen kunt kiezen, met alles wat ze nodig hebben: beeldmaat en stappen om te
+# genereren, en de ai-toolkit-instellingen om een LoRA te trainen: (model-blok, scheduler, resoluties, guidance).
+# arch komt uit ai-toolkit (ModelArch). Een nieuw beeldmodel = hier een regel erbij.
+SD15 = "stable-diffusion-v1-5/stable-diffusion-v1-5"
+IMAGE_MODELS = {
+    SD15: {
+        "label": "Stable Diffusion 1.5", "size": "512x512", "steps": 20,
+        "train": ({"name_or_path": SD15, "arch": "sd1", "quantize": False, "quantize_te": False}, "ddpm", [512], 7.0),
+    },
+    "Qwen/Qwen-Image-2.1": {  # 4090: 24 GB
+        "label": "Qwen-Image 2.1", "size": "1024x1024", "steps": 30,
+        "train": ({"name_or_path": "Qwen/Qwen-Image-2.1", "arch": "qwen_image_2", "quantize": True, "quantize_te": True},
+                  "flowmatch", [512, 768], 3.0),
+    },
+}
+# Het standaard-beeldmodel. Een student kan in Instellingen een ander kiezen (store.image_model); dat geldt
+# voor beelden zonder LoRA en nieuwe trainingen. Elke LoRA onthoudt zijn basismodel en genereert daarop.
+BASE_MODEL = os.environ.get("IMAGE_MODEL", SD15)
+if BASE_MODEL not in IMAGE_MODELS:
+    raise RuntimeError(f"IMAGE_MODEL={BASE_MODEL} staat niet in trainer.IMAGE_MODELS: kies {', '.join(IMAGE_MODELS)}")
+STEPS = 1000  # MVP: snel boven mooi
 MIN_WORKS = 3
 POLL_SECONDS = 15
+
+
+def generate_params(model):
+    """Beeldmaat en stappen voor dit model. Een oude LoRA op een model buiten de lijst krijgt die van de standaard."""
+    m = IMAGE_MODELS.get(model, IMAGE_MODELS[BASE_MODEL])
+    return {"size": m["size"], "steps": m["steps"]}
+
+
+def chosen_model(user_id):
+    """Het beeldmodel uit Instellingen, of de standaard (ook als de keuze niet meer in de lijst staat)."""
+    model = store.image_model(user_id)
+    return model if model in IMAGE_MODELS else BASE_MODEL
 
 
 class TaskFailed(Exception):
@@ -48,7 +77,10 @@ async def _start(task, node):
             files += [dest, dest.with_suffix(".txt")]
         dataset = await toolkit.create_dataset(node, unique, files)
     # train() ontlaadt ook imagegen en Ollama, dus de GPU is helemaal vrij
-    job_id = await toolkit.train(node, unique, dataset, trigger, TOOLKIT_MODEL, SCHEDULER, RESOLUTION, GUIDANCE, STEPS)
+    model = p.get("base_model", BASE_MODEL)  # oude taken van voor de modelkeuze hebben geen base_model
+    if model not in IMAGE_MODELS:  # oude taak op een model dat niet meer in de lijst staat
+        raise TaskFailed(f"Trainen op {model} kan nog niet.")
+    job_id = await toolkit.train(node, unique, dataset, trigger, *IMAGE_MODELS[model]["train"], STEPS)
     return {**p, "job_id": job_id, "dataset": dataset}
 
 

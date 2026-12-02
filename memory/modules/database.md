@@ -2,7 +2,8 @@
 
 ## Where things live
 - `app/util/Database.py` — class `Database`: tabellen `users`, `auth_sessions` + 2FA-kolommen; laadt `.env`.
-- `app/util/store.py` — module-functies voor `works`, `loras`, `tasks`, `generations`, `node_services`.
+- `app/util/store.py` — module-functies voor `works`, `loras`, `tasks`, `generations`, `conversations`,
+  `node_services`. Nieuwe kolommen via `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` in SCHEMA.
   `initialize()` maakt de tabellen (SCHEMA); `unused_shas()` voor LoRA-opruimen.
 - `app/__init__.py` `lifespan` — volgorde: `Database().initialize()`, `initialize_mfa()`, `store.initialize()`.
 - `docker-compose.yml` — service `db` (postgres:17-alpine, volume `pgdata`, 127.0.0.1:5432); backend krijgt
@@ -18,4 +19,7 @@
 - `store.initialize()` moet ná `Database.initialize()` (FK naar users).
 - `store._db()` leest `DATABASE_URL` uit `os.environ`; dat staat er pas na `Database()` (load_dotenv) of via env.
 
-_Last updated: 2026-11-17, SQLite naar Postgres._
+- `conversations.lora_id` -> `ON DELETE SET NULL`; `generations.conversation_id` -> `ON DELETE CASCADE`
+  (de bestanden haalt de route weg via de URL's die `delete_conversation` teruggeeft).
+
+_Last updated: 2026-11-25, conversations erbij._

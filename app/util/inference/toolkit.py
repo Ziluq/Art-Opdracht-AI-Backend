@@ -100,6 +100,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
                         "width": resolution[0],
                         "height": resolution[0],
                         "samples": [{"prompt": trigger_word}],
+                        "neg": "",  # ai-toolkit's standaard is False; die gaat bij sd1 naar de tokenizer en crasht
                         "seed": 42,
                         "guidance_scale": guidance_scale,
                         "sample_steps": 20,

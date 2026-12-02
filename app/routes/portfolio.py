@@ -72,8 +72,8 @@ def remove_work(user_id: User, work_id: Annotated[str, Path(pattern=r"^[0-9a-f]{
 @router.post("", status_code=201)
 async def add_work(
     user_id: User,
-    title: Annotated[str, Form(min_length=1, max_length=80)],
     image: Annotated[UploadFile, File()],
+    title: Annotated[str, Form(max_length=80)] = "",
     medium: Annotated[str, Form(max_length=48)] = "",
     description: Annotated[str, Form(max_length=800)] = "",
     tags: Annotated[list[str], Form()] = [],
@@ -91,7 +91,8 @@ async def add_work(
     (folder / "images" / f"{work_id}.{extension}").write_bytes(data)
     work = {
         "id": work_id,
-        "title": title.strip(),
+        # Titel is optioneel (massaal uploaden): dan de bestandsnaam, zodat de sparringpartner ernaar kan verwijzen.
+        "title": title.strip() or FilePath(image.filename or "").stem.strip()[:80] or "Naamloos werk",
         "medium": medium.strip(),
         "description": description.strip(),
         "tags": list(dict.fromkeys(t.strip()[:40] for t in tags if t.strip()))[:6],
