@@ -2,6 +2,16 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V35 - 2026-12-08
+- Backend draait nu op poort 8080 i.p.v. 8000, zodat de inference-server (8000) op dezelfde machine kan
+  zonder `INFERENCE_PORT` te wijzigen. Aangepast: `Dockerfile` (uvicorn `--port 8080`), `docker-compose.yml`
+  (`8080:8080`), `FrontEnd/nginx.conf` (`proxy_pass http://backend:8080`), `FrontEnd/vite.config.js` (proxy),
+  `run.py` (uvicorn `--port 8080`), README (URL's, `INFERENCE_PORT`-rij, "alles op één machine" zonder 8001,
+  Linux-tip `extra_hosts: host-gateway`), comment bij `imagegen.PORT`.
+- Na `push.bat` moet de andere machine ook de nieuwe compose hebben (poort 8080).
+- Check: `docker compose up -d --build backend frontend`, dan `curl localhost:8080/docs` (200) en
+  `POST localhost:5173/auth/login` (antwoord van de backend via nginx); idem via `python run.py` (vite-proxy).
+
 ## V34 - 2026-12-08
 Fixes uit de repo-audit (ponytail-audit, 10 punten).
 - `sparring._analyse` en `_Turn.seen` vangen ook `Image.DecompressionBombError` (geen `OSError`): een klein bestand

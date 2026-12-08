@@ -33,7 +33,7 @@
   telefoonbreedtes met een same-origin `<iframe>` van 360/430/760px op localhost:5173 en meet daarin.
 - **2026-11-30** — Twee keer `run.py` tegelijk (een van Claude, een van de gebruiker) luisteren allebei op
   127.0.0.1:8000 (Windows staat dat toe); verzoeken gaan willekeurig naar een van de twee en de ene herlaadde niet.
-  Check vóór een browsertest `netstat -ano | grep ":8000 .*LISTEN"` en start geen tweede backend.
+  Check vóór een browsertest `netstat -ano | grep ":8080 .*LISTEN"` (backend op 8080 sinds V35) en start geen tweede backend.
 - **2026-11-30** — Een extra system-bericht achteraan (na de vraag van de student) laat qwen3-vl:4b-instruct
   geen tools meer aanroepen: 0/10 beelden, het schreef "Genereer_beelden met prompt: ..." als tekst. Feiten over de
   student horen in de systeemprompt (`NO_LORA`, `EMPTY_PORTFOLIO`). `REJECT_HINT` werkt alleen omdat daar geen tool

@@ -25,3 +25,7 @@ _Last updated: 2026-11-25, beeld- en chatroutes vervangen door gesprekken._
 - V34: `tests/test_queue.py` test `tick`/`recover` met een nep-store; `tests/test_gpu.py` de node-time-out van
   `_gather` en het streamen van `toolkit.create_dataset`. Er is geen `pick_node` meer: de scheduler kiest de node.
   `prune_tasks` haalt ook `error`-taken weg na een dag. `tests/` staat niet meer in `.gitignore`.
+
+- V35: backend luistert op **8080** (Dockerfile, compose, nginx, vite, run.py); 8000 blijft voor de inference-server.
+  Op één machine: `INFERENCE_HOSTS=host.docker.internal`, op Linux plus `extra_hosts: host-gateway`.
+  `INFERENCE_PORT` geldt voor alle nodes; een host met eigen poort (`ip:9000`) kan niet, de clients plakken de poort erachter.

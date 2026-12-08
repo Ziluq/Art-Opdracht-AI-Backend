@@ -103,12 +103,12 @@ Vul daarna `.env` in:
 | `DATABASE_URL` | Postgres voor een backend buiten Docker, bv. `postgresql://art_ai:<wachtwoord>@127.0.0.1:5432/art_ai` |
 | `MFA_ENCRYPTION_KEY` | Fernet-sleutel voor 2FA-geheimen; eenmalig maken, daarna niet meer wijzigen |
 | `CHAT_MODEL` | Standaard Ollama-model van de sparringpartner (standaard `qwen3-vl:8b`). Moet tools en beelden ondersteunen. Een student kan in Instellingen een ander geschikt model kiezen |
-| `INFERENCE_PORT` | Poort van de beeldserver op de nodes (standaard 8000). Bv. 8001 als backend en GPU-stack op één machine draaien |
+| `INFERENCE_PORT` | Poort van de beeldserver op de nodes (standaard 8000). De backend zelf draait op 8080, dus op één machine botst niets |
 | `IMAGE_MODEL` | Het standaard-beeldmodel (een student kan in Instellingen een ander kiezen): `stable-diffusion-v1-5/stable-diffusion-v1-5` (standaard, 512x512), `Qwen/Qwen-Image-2.1` (1024x1024, 24 GB GPU) of `Tongyi-MAI/Z-Image-Turbo` (1024x1024, 9 stappen, guidance 0, past op 16 GB). Moet in `trainer.IMAGE_MODELS` staan, anders start de backend niet. Een LoRA van vóór een modelwissel blijft op zijn eigen basismodel genereren |
 
 **Alles op één machine (getest met een RX 7800 XT, 16 GB):** de GPU-stack uit de inference-repo met
-`PORT=8001 docker compose -f compose.amd.yaml --profile wsl up -d`, dan hier `docker compose up -d --build` met
-`INFERENCE_HOSTS=host.docker.internal` en `INFERENCE_PORT=8001`. Kleinste chatmodel dat de tools echt aanroept:
+`docker compose -f compose.amd.yaml --profile wsl up -d`, dan hier `docker compose up -d --build` met
+`INFERENCE_HOSTS=host.docker.internal` (op Linux ook `extra_hosts: ["host.docker.internal:host-gateway"]` bij `backend`). Kleinste chatmodel dat de tools echt aanroept:
 `qwen3-vl:4b-instruct` (de 2b-modellen antwoorden zonder tools en verzinnen werktitels).
 
 ## Folders
@@ -134,7 +134,7 @@ docker compose up --build
 ```
 
 - Frontend: http://localhost:5173
-- Backend: http://localhost:8000/docs
+- Backend: http://localhost:8080/docs
 
 `data/` wordt als volume gemount, niet in de image gebakken. De database staat in het Docker-volume
 `pgdata` en is vanaf deze machine bereikbaar op `127.0.0.1:5432` (voor een backend of tests buiten
@@ -155,7 +155,7 @@ Na een wijziging: hier opnieuw `push.bat`, daar weer `pull` en `up -d`. Let op: 
 standaard openbaar, met de broncode van de backend erin (geen `.env`, die staat in `.dockerignore`).
 
 De frontend toont eerst een inlogscherm (inloggen of account maken). Tweestapsverificatie aanzetten
-kan nu via http://localhost:8000/docs (`/auth/2fa/setup` en `/auth/2fa/confirm`).
+kan nu via http://localhost:8080/docs (`/auth/2fa/setup` en `/auth/2fa/confirm`).
 
 ## GPU-nodes
 
@@ -186,11 +186,11 @@ LoRA trainen: `create_dataset` -> `train` -> `job` (pollen tot status
 ## Run locally
 
 ```bash
-uvicorn app:app --reload --env-file .env
+uvicorn app:app --reload --port 8080 --env-file .env
 ```
 
-The server runs at http://127.0.0.1:8000. Interactive API documentation is
-available at http://127.0.0.1:8000/docs and http://127.0.0.1:8000/redoc.
+The server runs at http://127.0.0.1:8080. Interactive API documentation is
+available at http://127.0.0.1:8080/docs and http://127.0.0.1:8080/redoc.
 The root URL returns 404; the routes live under `/api`.
 
 Backend en frontend samen starten (zonder Docker): `python run.py`.
@@ -199,7 +199,7 @@ Backend en frontend samen starten (zonder Docker): `python run.py`.
 ## Accounts en tweestapsverificatie
 
 De authenticatieroutes draaien in dezelfde app als de portfolio- en AI-routes.
-Start met `uvicorn app:app --reload` of via `python run.py`.
+Start met `uvicorn app:app --reload --port 8080` of via `python run.py`.
 `main:app` blijft als compatibele verwijzing beschikbaar.
 Accounts, sessies, portfolio en wachtrij staan samen in PostgreSQL.
 De invoermodellen staan in `app/schemas/auth.py`.
@@ -212,7 +212,7 @@ worden ontbrekende tabellen aangemaakt (`users` en `auth_sessions`, daarna die u
 bestaande gegevens blijven behouden. De databaselogica staat in `app/util/Database.py`.
 
 1. Start via **Schoolproject: FastAPI** in VS Code (F5), of met het commando hierboven.
-2. Open http://127.0.0.1:8000/docs.
+2. Open http://127.0.0.1:8080/docs.
 3. Gebruik `POST /auth/register` met bijvoorbeeld
    `{"username": "student_demo", "password": "EenTestWachtwoord123!"}`.
 4. Gebruik `POST /auth/login` met dezelfde gegevens en kopieer `access_token`.
