@@ -2,6 +2,30 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V31 - 2026-12-08
+- Review-fixes op V30. `sparring.run`: een LoRA waarvan alle werken weg zijn krijgt `LORA_WORKS_GONE` achter de
+  systeemprompt i.p.v. `EMPTY_PORTFOLIO` ("Het portfolio is nog leeg" klopte niet: de student heeft wel werk).
+- Eén beeldvenster: `ImageViewer({ items, onClose })` in `FrontEnd/src/components.jsx` vervangt `Viewer` (Portfolio.jsx)
+  en `Compare` (Sparring.jsx). Portfolio geeft één item `{id, image, label: title}`. Padding zit nu in `.viewer-body`,
+  dus in Portfolio sluit een klik in de witte rand het venster niet meer (alleen ernaast). aria-label = de labels.
+- CSS: `.compare*` en `.viewer-title` weg; `.viewer-body`, `.viewer-grid`. Breder venster en 2 kolommen op een telefoon
+  via `:has(li + li)` in plaats van de JS-klasse `many`.
+- Check: `.venv/Scripts/python -m unittest tests.test_sparring tests.test_conversations` en `npm run build` in `FrontEnd/`.
+
+## V30 - 2026-12-08
+- Selectie portfolio (Trello): met een LoRA ziet de sparringpartner alleen de werken waarop die LoRA getraind is.
+  `_Turn.__init__` in `app/util/sparring.py` filtert `self.works` op `lora["dataset_id"]`; `_Turn.dataset()` is weg.
+  Eerst gebruikte alleen de analyse vooraan de LoRA-werken: `toon_beelden` en het automatische bewijs (`evidence`)
+  konden werken van buiten de LoRA tonen. Zijn alle werken van de LoRA weg, dan geen terugval op het hele portfolio
+  meer: het model krijgt `EMPTY_PORTFOLIO` en geen bewijs.
+- Beelden naast elkaar tonen (Trello): klik op een beeld in het gesprek opent `Compare` (`FrontEnd/src/pages/Sparring.jsx`),
+  een `<dialog>` met alle beelden van dat bericht groot naast elkaar plus hun labels (met/zonder LoRA, sterktes).
+  Was: elk beeld los in een nieuw tabblad. CSS `.compare`, `.compare-body`, `.compare-grid` (2 kolommen onder 760px),
+  `.evidence-grid button` in `styles.css`.
+- Tests: `test_met_lora_alleen_genoemde_werken_van_de_lora_als_bewijs`, `test_met_lora_geen_werk_buiten_de_lora_tonen`,
+  `test_lora_waarvan_alle_werken_weg_zijn_ziet_geen_werk` (falen op V29); de bestaande bewijs-test draait nu zonder LoRA.
+- Check: `.venv/Scripts/python -m unittest tests.test_sparring tests.test_conversations` en `npm run build` in `FrontEnd/`.
+
 ## V29 - 2026-12-02
 - Systeemprompt aanpasbaar in Instellingen, voor het hele platform. Nieuwe tabel `platform_settings` (key/value,
   `store.system_prompt()` / `set_system_prompt()`); geen rij = `sparring.SYSTEM` uit de code. `sparring.run` gebruikt

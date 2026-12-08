@@ -231,11 +231,31 @@ class SparringTest(unittest.TestCase):
         self.assertNotIn("analyseer_portfolio", [t["function"]["name"] for t in fake.chats[0]["tools"]])
 
     def test_antwoord_zonder_beelden_krijgt_de_genoemde_werken_als_bewijs(self):
-        saved = Fake([answer("In Werk 3 en werk 1 zie ik veel blauw. Wat bedoel je daarmee?")]).run()
+        saved = Fake([answer("In Werk 3 en werk 1 zie ik veel blauw. Wat bedoel je daarmee?")], lora=None).run()
         self.assertEqual([m["role"] for m in saved], ["assistant", "tool", "assistant"])  # zoals een echte aanroep
         self.assertEqual(saved[0]["tool_calls"][0]["function"]["name"], "toon_beelden")
         self.assertEqual([a["id"] for a in saved[1]["attachments"]], ["w1", "w3"])
         self.assertEqual(saved[2]["content"], "In Werk 3 en werk 1 zie ik veel blauw. Wat bedoel je daarmee?")
+
+    # Selectie portfolio: met een LoRA bestaat alleen het werk waarop hij getraind is (w1, w2), niet w3.
+    def test_met_lora_alleen_genoemde_werken_van_de_lora_als_bewijs(self):
+        saved = Fake([answer("In Werk 3 en werk 1 zie ik veel blauw.")]).run()
+        self.assertEqual([a["id"] for a in saved[1]["attachments"]], ["w1"])
+
+    def test_met_lora_geen_werk_buiten_de_lora_tonen(self):
+        saved = Fake([tools(call("toon_beelden", werk_ids=["w3"])), answer()]).run()
+        self.assertTrue(saved[1]["content"].startswith("Fout:"))
+        self.assertNotIn("w3", [a["id"] for m in saved for a in m.get("attachments", [])])
+
+    def test_lora_waarvan_alle_werken_weg_zijn_ziet_geen_werk(self):
+        lora = {**LORA, "dataset_id": "weg1,weg2"}
+        fake = Fake([answer("Ik zie niets.")], lora=lora)
+        saved = fake.run()
+        sent = fake.chats[0]["messages"]
+        self.assertTrue(sent[0]["content"].endswith(sparring.LORA_WORKS_GONE))
+        self.assertNotIn("nog leeg", sent[0]["content"])  # de student heeft wel werk, alleen niet van deze LoRA
+        self.assertNotIn("analyseer_portfolio", str(sent))
+        self.assertEqual([m["role"] for m in saved], ["assistant"])  # geen bewijs uit het hele portfolio
 
     def test_geen_titel_genoemd_dan_de_werken_van_de_lora(self):
         saved = Fake([answer("Ik zie vaak blauw. Wat bedoel je?")]).run()

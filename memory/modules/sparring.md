@@ -95,3 +95,8 @@ _Last updated: 2026-12-02, Z-Image Turbo (V24)._
 - V29: de systeemprompt staat aanpasbaar in de database (`platform_settings`, key `system_prompt`, voor iedereen).
   `run` gebruikt `store.system_prompt() or SYSTEM`. `SYSTEM` in de code blijft de standaard (resetknop). Uitleg.jsx
   beschrijft de standaard; een aangepaste prompt kan daarvan afwijken.
+- V30 Selectie portfolio: met een LoRA is `_Turn.works` alleen de werken uit `lora["dataset_id"]` (analyse, toon_beelden,
+  evidence). Geen werken over: `LORA_WORKS_GONE` (V31), niet `EMPTY_PORTFOLIO` ("portfolio is leeg" klopte dan niet). Geen terugval op het hele portfolio als ze allemaal weg zijn. `_Turn.dataset()` bestaat niet meer.
+- V30 frontend: klik op een beeld in een `ToolResult` opent `ImageViewer` uit components.jsx (V31; alle beelden van dat bericht groot naast elkaar).
+- Stijlconversie (foto in jouw stijl) kan nog niet: de beeldserver (Art-Opdracht-AI-Inference) heeft bewust geen
+  image-to-image (zie diens memory/decisions.md). Gebruiker koos 2026-12-08: overslaan.

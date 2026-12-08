@@ -8,7 +8,7 @@
 - `#/portfolio/loras`: `App` scrolt na de routewissel naar `#loras` i.p.v. naar boven.
 - `src/pages/Portfolio.jsx` — massaal uploaden (file input multiple + slepen, `UploadStatus` per bestand),
   zoeken op titel, knop Verwijderen = kies-modus, bevestigen in `ConfirmDelete` (`<dialog>`, V14),
-  `Viewer` (`<dialog>`) om groot te bekijken, `Loras.jsx` eronder.
+  `ImageViewer` (components.jsx, V31, ook gebruikt in de chat) om groot te bekijken, `Loras.jsx` eronder.
 - `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md).
 - `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` (taal- en beeldmodel
   kiezen, `AddModel` controleert de naam tijdens typen via `/api/settings/chat-models/check`), `Servers`,

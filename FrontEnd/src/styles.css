@@ -213,10 +213,16 @@ summary.text-link { padding-block: .75rem; }
 .confirm h2 { font-size: 1.2rem; }
 .confirm p { margin-top: .6rem; color: var(--color-muted); font-size: .9rem; line-height: 1.55; }
 .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: 1.4rem; }
-.viewer { width: min(64rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 1rem; border: 0; border-radius: var(--radius-lg); background: #fff; color: var(--color-ink); }
+.viewer { width: min(64rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: 0; border-radius: var(--radius-lg); background: #fff; color: var(--color-ink); }
+.viewer:has(li + li) { width: min(96rem, calc(100% - 2rem)); }  /* meer beelden naast elkaar: breder venster */
 .viewer::backdrop { background: #192437cc; }
-.viewer img { display: block; width: 100%; max-height: calc(100dvh - 9rem); object-fit: contain; margin-bottom: .8rem; border-radius: var(--radius-sm); background: #f0f1ed; }
-.viewer-title { font-weight: 600; overflow-wrap: anywhere; }
+.viewer-body { padding: 1rem; }
+.viewer-grid { display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); gap: .8rem; margin-bottom: .8rem; }
+.viewer-grid img { display: block; width: 100%; max-height: calc(100dvh - 10rem); object-fit: contain; border-radius: var(--radius-sm); background: #f0f1ed; }
+.viewer-grid span { display: block; margin-top: .4rem; font-weight: 600; font-size: .9rem; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .viewer-grid:has(li + li) { grid-template-columns: 1fr 1fr; }  /* 3 of 4 beelden naast elkaar worden te klein op een telefoon */
+}
 
 /* Sparringpartner: gesprekken links, de chat rechts */
 .sparring-grid { display: grid; grid-template-columns: minmax(180px, 16rem) minmax(0, 1fr); gap: clamp(.9rem, 2vw, 1.65rem); align-items: start; }
@@ -387,6 +393,7 @@ p.notice { padding: .75rem; }
 .evidence-grid img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); background: #f6f2ea; }
 .evidence-grid span { display: block; margin-top: .3rem; font-size: .78rem; font-weight: 600; overflow-wrap: anywhere; }
 .evidence figcaption { margin-top: .4rem; }
+.evidence-grid button { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; cursor: zoom-in; }
 .chat-form { display: flex; align-items: flex-end; gap: .45rem; padding: .3rem; border: 1px solid var(--line); border-radius: var(--radius); background: #f8f9fa; }
 .chat-form:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 /* Groeit mee tot 5 regels, daarna scrollen. shortcut: field-sizing werkt niet in Firefox (blijft 1 regel met scroll), JS-autosize als dat telt. */

@@ -93,7 +93,14 @@ EMPTY_PORTFOLIO = (
     "niets over het werk, de kleuren of de stijl van de student. Beelden maken met genereer_beelden kan wel."
 )
 
-NO_LORA = "\n\nDeze student heeft voor dit gesprek geen LoRA gekozen: genereer_beelden kan alleen met sterkte 0."
+# Een LoRA waarvan alle werken uit het portfolio verwijderd zijn: de student heeft wel werk, het model kent het niet.
+LORA_WORKS_GONE = (
+    "\n\nDe werken waarop deze LoRA getraind is, staan niet meer in het portfolio: je hebt geen enkel werk van de "
+    "student gezien. Zeg dus niets over het werk, de kleuren of de stijl van de student. Beelden maken met "
+    "genereer_beelden kan wel."
+)
+
+NO_LORA ="\n\nDeze student heeft voor dit gesprek geen LoRA gekozen: genereer_beelden kan alleen met sterkte 0."
 
 DESCRIBE = (
     "Beschrijf dit kunstwerk feitelijk en zonder oordeel, in het Nederlands. Geef JSON met de sleutels kleur, "
@@ -171,6 +178,9 @@ class _Turn:
         self.image_dir = Path(task["payload"]["image_dir"])
         self.lora = store.get_lora(self.user_id, conv["lora_id"]) if conv["lora_id"] else None
         self.works = store.list_works(self.user_id)
+        if self.lora:  # met een LoRA bestaan alleen de werken waarop hij getraind is (analyse, tonen, bewijs)
+            ids = set((self.lora["dataset_id"] or "").split(","))
+            self.works = [w for w in self.works if w["id"] in ids]
         self.model = store.chat_model(self.user_id) or CHAT_MODEL  # gekozen in Instellingen
         self.image_model = trainer.chosen_model(self.user_id)
         self.on_gpu = None
@@ -205,7 +215,7 @@ class _Turn:
         if not self.works:
             return []
         lines = []
-        for w in self.dataset()[:MAX_WORKS]:
+        for w in self.works[:MAX_WORKS]:
             analysis = w["analysis"]
             if analysis is None:
                 analysis = await self._analyse(w)
@@ -220,11 +230,6 @@ class _Turn:
                 {"role": "tool", "tool_name": "analyseer_portfolio", "content": "\n".join(lines)},
                 {"role": "assistant", "content": PORTFOLIO_DONE}]
 
-    def dataset(self):
-        """De werken van de LoRA, of zonder LoRA het hele portfolio."""
-        ids = set(self.lora["dataset_id"].split(",")) if self.lora and self.lora["dataset_id"] else set()
-        return [w for w in self.works if w["id"] in ids] or self.works
-
     async def evidence(self, answer):
         """Bewijs bij een antwoord zonder beelden: de werken die het noemt, of als het er geen noemt en er in dit
         gesprek nog geen werk getoond is, de werken van de LoRA. Gemeten (qwen3-vl:8b-instruct, "Wat komt er steeds
@@ -233,7 +238,7 @@ class _Turn:
         shortcut: titels herkennen met een woordgrens; een titel als "De" zou overal matchen."""
         named = [w["id"] for w in self.works if w["title"].strip() and re.search(r"(?<!\w)" + re.escape(w["title"]) + r"(?!\w)", answer, re.I)]
         shown = any(a["kind"] == "work" for m in self.conv["messages"] for a in m.get("attachments", []))
-        ids = named or ([] if shown else [w["id"] for w in self.dataset()])
+        ids = named or ([] if shown else [w["id"] for w in self.works])
         if not ids:
             return []
         call = {"function": {"name": "toon_beelden", "arguments": {"werk_ids": ids[:MAX_SHOWN]}}}
@@ -342,7 +347,8 @@ async def run(task, node):
     if conv is None:
         raise TaskFailed("Dit gesprek bestaat niet meer.")
     turn = _Turn(task, node, conv)
-    system = (store.system_prompt() or SYSTEM) + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
+    unknown = "" if turn.works else LORA_WORKS_GONE if turn.lora else EMPTY_PORTFOLIO
+    system = (store.system_prompt() or SYSTEM) + ("" if turn.lora else NO_LORA) + unknown
     history = [{"role": "system", "content": system}, *await turn.portfolio(), *map(_for_model, conv["messages"])]
     rejected = bool(conv["messages"]) and conv["messages"][-1]["content"].startswith(REJECT)
     if rejected:

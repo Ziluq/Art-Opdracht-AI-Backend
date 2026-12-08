@@ -74,3 +74,7 @@
   Vergelijking 5x per situatie: scratchpad `compare.py` (niet in git).
 - **2026-12-02** — Tests draaien met `.venv/Scripts/python`, niet met de globale `python` (mist fastapi).
   `test_conversations` raakt de echte `platform_settings`: de test bewaart en herstelt de systeemprompt zelf.
+- **2026-12-08** — Instellingen toont de secties Systeemprompt en Taalmodel toevoegen pas na ~10 s: `GET /api/settings`
+  wacht op de GPU-server (modellenlijst). Niet meteen concluderen dat een sectie ontbreekt; wacht tot "Instellingen laden…" weg is.
+- **2026-12-08** — De gebruiker start `run.py` soms zelf (IDE, absoluut pad) vlak voordat Claude dat doet: dan twee backends op
+  :8000. Check `netstat` en de parent-`CommandLine` van de processen; stop alleen je eigen kopie.

@@ -1,29 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search, WorkCard } from '../components.jsx'
-import { imageUrl } from '../services/auth.js'
+import { ImageViewer, Search, WorkCard } from '../components.jsx'
 import { deleteWork, imageTypes, maxImageSize, uploadWork } from '../services/portfolio.js'
 import Loras from './Loras.jsx'
 
 const fileRules = 'JPG, PNG, WebP, GIF of AVIF, tot ' + maxImageSize / 1024 / 1024 + ' MB per bestand.'
-
-// Eén werk groot bekijken. Native <dialog>: Esc sluit, focus gaat terug naar de kaart.
-function Viewer({ work, onClose }) {
-  const dialog = useRef(null)
-  // Geen close() bij opruimen: dat vuurt onClose, en StrictMode ruimt in dev één keer extra op (venster ging meteen dicht).
-  useEffect(() => {
-    if (!dialog.current.open) dialog.current.showModal()
-  }, [])
-  return (
-    <dialog className="viewer" ref={dialog} aria-label={work.title} onClose={onClose}
-      onClick={(event) => { if (event.target === dialog.current) onClose() }}>
-      <img src={imageUrl(work.image)} alt={work.title} />
-      <div className="flex items-center justify-between gap-3">
-        <p className="viewer-title">{work.title}</p>
-        <button type="button" className="pill" autoFocus onClick={onClose}>Sluiten</button>
-      </div>
-    </dialog>
-  )
-}
 
 // Elk bestand heeft een eigen status: één fout houdt de rest niet tegen, en een mislukt bestand kan opnieuw.
 function UploadStatus({ queue, onRetry, onClear }) {
@@ -217,7 +197,7 @@ export default function Portfolio({ works, loading, onAdd, onDelete, tasks, onTa
         )}
         <Loras works={works} loading={loading} tasks={tasks} onTasksChange={onTasksChange} />
       </div>
-      {viewing && <Viewer work={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <ImageViewer items={[{ id: viewing.id, image: viewing.image, label: viewing.title }]} onClose={() => setViewing(null)} />}
       {confirming && <ConfirmDelete count={selected.size} onConfirm={removeSelected} onClose={() => setConfirming(false)} />}
     </section>
   )

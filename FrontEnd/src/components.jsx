@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { imageUrl } from './services/auth.js'
 import { palettes } from './data.js'
 
@@ -43,6 +44,34 @@ export function WorkCard({ work, selected, onClick }) {
         {work.medium && <span className="work-medium">{work.medium}</span>}
       </span>
     </button>
+  )
+}
+
+// Beelden groot bekijken, naast elkaar met hun label: één werk (portfolio) of met/zonder LoRA en sterktes (chat).
+// Native <dialog>: Esc sluit, focus gaat terug. Padding in .viewer-body: alleen een klik naast het venster sluit het.
+// Geen close() bij opruimen: dat vuurt onClose, en StrictMode ruimt in dev één keer extra op (venster ging meteen dicht).
+export function ImageViewer({ items, onClose }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+  }, [])
+  return (
+    <dialog className="viewer" ref={dialog} aria-label={items.map((item) => item.label).join(', ')} onClose={onClose}
+      onClick={(event) => { if (event.target === dialog.current) onClose() }}>
+      <div className="viewer-body">
+        <ul className="viewer-grid" style={{ '--count': items.length }}>
+          {items.map((item) => (
+            <li key={item.id}>
+              <img src={imageUrl(item.image)} alt={item.label} />
+              <span>{item.label}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-end">
+          <button type="button" className="pill" autoFocus onClick={onClose}>Sluiten</button>
+        </div>
+      </div>
+    </dialog>
   )
 }
 

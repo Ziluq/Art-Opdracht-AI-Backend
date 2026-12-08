@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Disclosure, isActive } from '../components.jsx'
+import { Disclosure, ImageViewer, isActive } from '../components.jsx'
 import { imageUrl } from '../services/auth.js'
 import {
   cancelTask, createConversation, deleteConversation, getConversation, listConversations, listLoras, retryMessage,
@@ -35,6 +35,7 @@ function Explanation({ meta }) {
 
 // Een tool-bericht: beelden naast elkaar, met uitleg hoe ze tot stand kwamen.
 function ToolResult({ message }) {
+  const [comparing, setComparing] = useState(false)
   const meta = message.meta ?? {}
   if (meta.tool === 'analyseer_portfolio') {
     return (
@@ -48,9 +49,9 @@ function ToolResult({ message }) {
       <ul className="evidence-grid">
         {message.attachments.map((item) => (
           <li key={item.id}>
-            <a href={imageUrl(item.image)} target="_blank" rel="noreferrer">
+            <button type="button" title="Groot naast elkaar bekijken" onClick={() => setComparing(true)}>
               <img src={imageUrl(item.image)} alt={item.label} />
-            </a>
+            </button>
             <span>{item.label}</span>
           </li>
         ))}
@@ -58,6 +59,7 @@ function ToolResult({ message }) {
       <figcaption>
         <Disclosure summary="Hoe kwam dit tot stand?"><Explanation meta={meta} /></Disclosure>
       </figcaption>
+      {comparing && <ImageViewer items={message.attachments} onClose={() => setComparing(false)} />}
     </figure>
   )
 }
