@@ -289,6 +289,15 @@ class SparringTest(unittest.TestCase):
         self.assertTrue(all(len(b64) > 20 for b64 in tool_sent["images"]))
         self.assertNotIn("images", next(m for m in saved if m["role"] == "tool"))
 
+    def test_een_te_groot_beeld_laat_de_chat_niet_falen(self):
+        # Een klein bestand met heel veel pixels: Pillow geeft DecompressionBombError, en dat is geen OSError.
+        works = [{**w, "analysis": None} for w in WORKS]
+        fake = Fake([answer()], lora=None, works=works)
+        with patch.object(sparring.Image, "open", side_effect=Image.DecompressionBombError("te groot")):
+            saved = fake.run()
+        self.assertEqual(saved[-1]["content"], "Wat bedoelde je daarmee?")  # analyse én bewijs overgeslagen
+        self.assertIn("beeld niet te lezen", fake.chats[0]["messages"][3]["content"])  # het analyse-resultaat
+
     def test_palet(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = f"{tmp}/rood.png"

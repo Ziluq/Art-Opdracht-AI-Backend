@@ -25,7 +25,7 @@ FastAPI-backend met clients voor de GPU-nodes (beeldgeneratie, chat en LoRA-trai
 | `DELETE /api/conversations/<id>` | Gesprek verwijderen, met de beelden die erin gemaakt zijn (`204`) |
 
 Alle `/api`-routes vragen een sessietoken: `Authorization: Bearer <token>` uit `POST /auth/login`
-(1 uur geldig). Zonder geldig token geeft de route `401`. Alleen `GET /api/portfolio/images/<bestand>`
+(geldig tot 1 uur na het laatste gebruik). Zonder geldig token geeft de route `401`. Alleen `GET /api/portfolio/images/<bestand>`
 accepteert het token ook als `?token=`, omdat een `<img>` geen header kan sturen.
 
 Alles staat in één PostgreSQL-database: accounts (`users`, `auth_sessions`) en de tabellen uit
@@ -161,9 +161,9 @@ kan nu via http://localhost:8000/docs (`/auth/2fa/setup` en `/auth/2fa/confirm`)
 
 Een node is een index in `INFERENCE_HOSTS`. Een node hoeft niet alle drie de services
 te draaien: weigert een host de verbinding op een poort, dan draait die service daar
-niet en slaan de clients hem over. Elke client heeft een `pick_node()` die een
-geschikte node met zijn service kiest; nodes die trainen worden overgeslagen.
-`nodes.services()` geeft per host welke services antwoorden.
+niet. `nodes.services()` geeft per host welke services antwoorden. De scheduler
+(`app/util/scheduler.py`) geeft elke vrije node met de juiste services de oudste
+wachtende taak; per node draait er één taak tegelijk.
 
 | Module | Service | Poort | Waarvoor |
 |--------|---------|-------|----------|
@@ -177,18 +177,6 @@ poorten alleen op `127.0.0.1`. Let op: de API-sleutel en de LoRA's gaan dan lees
 over het netwerk, en Ollama en ai-toolkit hebben (deels) geen auth. Zet de poorten
 dus alleen open voor de backend. Buiten het lokale netwerk: zet `https://` voor het
 adres en een proxy op elke node.
-
-Voorbeeld:
-
-```python
-from app.util.inference import imagegen, ollama
-
-node = await imagegen.pick_node(model, loras=[sha])
-pngs = await imagegen.generate(node, model, "a cat", loras=[(sha, 1.0)])
-
-node = await ollama.pick_node("llama3")
-answer = await ollama.chat(node, "llama3", [{"role": "user", "content": "Hoi"}])
-```
 
 LoRA trainen: `create_dataset` -> `train` -> `job` (pollen tot status
 `completed`/`error`) -> `download_lora`. De LoRA komt in `LORA_DIR` en wordt bij
@@ -235,7 +223,7 @@ bestaande gegevens blijven behouden. De databaselogica staat in `app/util/Databa
 
 Gebruikersnamen zijn uniek en hoofdlettergevoelig, bevatten 3–50 letters,
 cijfers, punten, underscores of streepjes. Wachtwoorden bevatten 8–128 tekens
-en worden met scrypt gehasht. Tokens zijn één uur geldig en worden alleen
+en worden met scrypt gehasht. Tokens zijn geldig tot een uur na het laatste gebruik en worden alleen
 als SHA-256-hash opgeslagen. Bestaande accounts met een ander hashformaat
 kunnen met deze implementatie niet inloggen; bestaande hashes worden niet aangepast.
 

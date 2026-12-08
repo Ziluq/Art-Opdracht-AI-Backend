@@ -21,3 +21,7 @@ _Last updated: 2026-11-25, beeld- en chatroutes vervangen door gesprekken._
   `trainer.IMAGE_MODELS` staan; maat/stappen/train-instellingen per model staan daar, V20).
 - `GET /api/servers` (V20): per host `store.services()` + lopende taak + `ollama.models`/`imagegen.models` (alleen als
   die service aan stond, `wait_for` 10 s; de httpx-clients hebben time-outs tot 300 s). Lokale Docker-test: `INFERENCE_HOSTS=host.docker.internal`.
+
+- V34: `tests/test_queue.py` test `tick`/`recover` met een nep-store; `tests/test_gpu.py` de node-time-out van
+  `_gather` en het streamen van `toolkit.create_dataset`. Er is geen `pick_node` meer: de scheduler kiest de node.
+  `prune_tasks` haalt ook `error`-taken weg na een dag. `tests/` staat niet meer in `.gitignore`.

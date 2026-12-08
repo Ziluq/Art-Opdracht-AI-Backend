@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react'
 import { imageUrl } from './services/auth.js'
-import { palettes } from './data.js'
 
 export function PageHeading({ title, subtitle, children }) {
   return (
@@ -24,13 +23,9 @@ export function Search({ label, value, onChange }) {
   )
 }
 
+// Elk werk heeft een beeld: de backend weigert een upload zonder.
 export function Art({ work }) {
-  const [background, first, second] = palettes[work.palette] ?? palettes.pink
-  return (
-    <span className="art-visual" style={{ '--art-bg': background, '--art-first': first, '--art-second': second }}>
-      {work.image ? <img src={imageUrl(work.image)} alt="" loading="lazy" /> : <span className="art-shapes" aria-hidden="true"><span /><span /></span>}
-    </span>
-  )
+  return <span className="art-visual"><img src={imageUrl(work.image)} alt="" loading="lazy" /></span>
 }
 
 // selected: undefined = gewone kaart (klik = groot bekijken), true/false = selecteer-modus.

@@ -1,4 +1,4 @@
-// Backend-aansluitpunt: /auth. Het sessietoken (1 uur geldig) staat in localStorage en gaat als Bearer-header mee.
+// Backend-aansluitpunt: /auth. Het sessietoken (geldig tot 1 uur na het laatste gebruik) staat in localStorage en gaat als Bearer-header mee.
 import { request } from './portfolio.js'
 
 const KEY = 'artlab-token'

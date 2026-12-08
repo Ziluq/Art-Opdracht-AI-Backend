@@ -2,6 +2,32 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V34 - 2026-12-08
+Fixes uit de repo-audit (ponytail-audit, 10 punten).
+- `sparring._analyse` en `_Turn.seen` vangen ook `Image.DecompressionBombError` (geen `OSError`): een klein bestand
+  met heel veel pixels liet elke chat van die student falen. Test `test_een_te_groot_beeld_laat_de_chat_niet_falen`.
+- `routes/ai._gather`: elke node krijgt `NODE_SECONDS = 10` (`asyncio.wait_for`). Een node achter een firewall liet
+  `GET/PUT /api/settings` (en Uitleg) tot 300 s hangen, bij opslaan 2x. Test `tests/test_gpu.py`.
+- Sessietoken niet meer in logs: `Dockerfile` uvicorn `--no-access-log`, `nginx.conf` eigen
+  `location /api/portfolio/images/` met `access_log off` (beeld-URL's dragen `?token=`).
+- `.gitignore`: `tests/` eruit, zodat nieuwe tests in git komen. De 5 kapotte oude tests (litesqldb, pick_node) staan
+  nog lokaal: verwijderen vraagt akkoord van de gebruiker.
+- `tests/test_queue.py` (nieuw): `scheduler.tick` (elke vrije node een andere taak, oudste eerst, services en bezet)
+  en `scheduler.recover` (chat terug in de wachtrij, training verder volgen of mislukt).
+- Weg: `imagegen.status`/`pick_node`, `ollama.pick_node`, `toolkit.busy`/`pick_node` (nergens gebruikt; de scheduler
+  kiest de node), ongebruikte imports, README-voorbeeld met `pick_node`, docstring over het niet-bestaande `store.add_job`.
+- `Database.get_account`: `UPDATE auth_sessions ... RETURNING` verlengt de sessie bij elk gebruik tot 1 uur later;
+  eerst verliep hij hard 1 uur na inloggen, ook midden in een chat. Test `test_sessie_loopt_een_uur_na_het_laatste_gebruik`.
+- `store.prune_tasks`: ook `error`-taken weg na `KEEP_DONE_DAYS` (die van een verwijderd gesprek ruimde niemand op).
+  Een mislukte training verdwijnt dus na een dag vanzelf uit de lijst. Test `PruneTasksTest`.
+- Frontend: `data.js` (`palettes`) en `.art-shapes` weg; `Art` toont altijd het beeld (elk werk heeft er een), met de
+  vaste laadkleur `#f5d9e5` die het al had.
+- `toolkit.create_dataset` stuurt open bestanden (`ExitStack`) i.p.v. `read_bytes()`: piek 60 MB -> < 10 MB bij
+  30 x 2 MB in de test (`tests/test_gpu.py`; `httpx.MockTransport` leest zelf alles in, daarom een eigen transport).
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_app tests.test_auth tests.test_mfa tests.test_sparring
+  tests.test_library tests.test_conversations tests.test_default_model tests.test_gpu tests.test_queue` (52 OK).
+  Logs: images gebouwd, `GET /api/portfolio/images/<x>?token=` -> token in geen enkele container-log.
+
 ## V33 - 2026-12-08
 - `push.bat` (nieuw, zoals in de inference-repo): bouwt `jsimons/art-ai-backend:latest` (root) en
   `jsimons/art-ai-frontend:latest` (`FrontEnd/`) en pusht ze naar Docker Hub. `docker-compose.yml`: `image:` bij

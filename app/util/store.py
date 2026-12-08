@@ -202,7 +202,7 @@ def services():
 # status: queued -> running -> done | error. Volgorde = id (wie eerst komt, eerst maalt), over alle gebruikers.
 
 SHOW_DONE_MINUTES = 10  # zo lang ziet de gebruiker een klare taak nog in GET /api/tasks
-KEEP_DONE_DAYS = 1  # daarna weg uit de database (het resultaat zelf staat in generations of loras)
+KEEP_DONE_DAYS = 1  # daarna weg uit de database, ook als hij mislukt is (het resultaat zelf staat in generations of loras)
 _POSITION = (
     "SELECT t.*, CASE WHEN t.status = 'queued' THEN (SELECT COUNT(*) FROM tasks o"
     " WHERE o.status = 'queued' AND o.id < t.id) END AS queue_position FROM tasks t"
@@ -266,7 +266,9 @@ def delete_task(user_id, id):
 
 
 def prune_tasks():
-    _run("DELETE FROM tasks WHERE status = 'done' AND finished_at < %s", _now() - timedelta(days=KEEP_DONE_DAYS))
+    """Klare en mislukte taken weg na KEEP_DONE_DAYS. Mislukte ook: die van een verwijderd gesprek ruimt niemand op."""
+    _run("DELETE FROM tasks WHERE status IN ('done', 'error') AND finished_at < %s",
+         _now() - timedelta(days=KEEP_DONE_DAYS))
 
 
 # --- gegenereerde beelden (gemaakt door de sparringpartner, in een gesprek)

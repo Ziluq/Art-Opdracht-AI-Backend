@@ -7,7 +7,7 @@
 - `app/schemas/auth.py` — Pydantic-modellen.
 
 ## How it fits together
-- Token: `secrets.token_urlsafe`, opgeslagen als sha256 in `auth_sessions`, 1 uur geldig.
+- Token: `secrets.token_urlsafe`, opgeslagen als sha256 in `auth_sessions`; elk gebruik (`get_account`) verlengt tot 1 uur later (V34).
 - `/api`-routes: `User = Annotated[int, Depends(current_user)]`. Alleen `GET /api/portfolio/images/{name}`
   gebruikt `image_user` (een `<img>` kan geen header sturen).
 - `DELETE /auth/me`: sha's van eigen LoRA's ophalen → account weg (cascade) → `rmtree(user_dir(id))` →

@@ -141,5 +141,29 @@ class ConversationsTest(unittest.TestCase):
                     client.delete("/auth/me", headers=h)
 
 
+class PruneTasksTest(unittest.TestCase):
+    def test_oude_mislukte_taken_gaan_ook_weg(self):
+        # Een mislukte chat van een verwijderd gesprek, of waar de student opnieuw vroeg i.p.v. "Probeer opnieuw",
+        # ruimt niemand op: die bleef voor altijd in GET /api/tasks.
+        with patch("app.scheduler.run", new=AsyncMock()), TestClient(app):
+            db = app.state.database
+            user = db.create_account(f"test_{uuid4().hex[:20]}", PASSWORD)["id"]
+            try:
+                ids = {}
+                for name, status, age in [("oud_mislukt", "error", "2 days"), ("oud_klaar", "done", "2 days"),
+                                          ("net_mislukt", "error", "1 hour"), ("wacht", "queued", None)]:
+                    ids[name] = store.add_task(user, "chat", {})
+                    if age:
+                        with db.connect() as conn:
+                            conn.execute("UPDATE tasks SET status = %s, finished_at = CURRENT_TIMESTAMP - %s::interval"
+                                         " WHERE id = %s", (status, age, ids[name]))
+                store.prune_tasks()
+                left = {t["id"] for t in store.user_tasks(user)} | {t["id"] for t in store.tasks("queued")}
+                self.assertEqual({n for n, i in ids.items() if i in left}, {"net_mislukt", "wacht"})
+            finally:
+                with db.connect() as conn:
+                    conn.execute("DELETE FROM users WHERE id = %s", (user,))
+
+
 if __name__ == "__main__":
     unittest.main()

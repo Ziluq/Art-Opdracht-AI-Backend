@@ -152,9 +152,13 @@ class ChatModelIn(BaseModel):
     name: str = Field(max_length=200, pattern=r"^(hf\.co/[\w.-]+/[\w.-]+|[\w.-]+(/[\w.-]+)?)(:[\w.-]+)?$")
 
 
+NODE_SECONDS = 10  # een node achter een firewall laat de client tot 300 s wachten; de pagina niet
+
+
 async def _gather(fn):
-    """fn(node) op alle nodes samen, zonder dubbelen. Een node die niet antwoordt telt niet mee."""
-    found = await asyncio.gather(*(fn(n) for n in imagegen.NODES), return_exceptions=True)
+    """fn(node) op alle nodes samen, zonder dubbelen. Een node die niet (op tijd) antwoordt telt niet mee."""
+    found = await asyncio.gather(*(asyncio.wait_for(fn(n), NODE_SECONDS) for n in imagegen.NODES),
+                                 return_exceptions=True)
     return sorted({m for models in found if not isinstance(models, BaseException) for m in models})
 
 

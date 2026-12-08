@@ -13,7 +13,7 @@ import time
 
 import httpx
 
-from app.util.inference.imagegen import HOSTS, NODES
+from app.util.inference.imagegen import HOSTS
 
 log = logging.getLogger(__name__)
 PORT = 11434
@@ -207,23 +207,3 @@ async def unload(node):
     for m in models:
         r = await client.post(_url(node, "/api/generate"), json={"model": m, "keep_alive": 0})
         r.raise_for_status()
-
-
-async def pick_node(model):
-    """Eerst een node waar het model al geladen is, dan waar het gedownload is. Nodes die trainen slaan we over."""
-    from app.util.inference import toolkit  # hier, want toolkit importeert deze module
-
-    model = _tag(model)
-
-    async def score(n):
-        if await toolkit.busy(n):
-            raise RuntimeError("traint")
-        if model in map(_tag, await loaded(n)):
-            return 0
-        return 1 if model in map(_tag, await models(n)) else 2
-
-    scores = await asyncio.gather(*(score(n) for n in NODES), return_exceptions=True)
-    alive = [(sc, n) for sc, n in zip(scores, NODES) if not isinstance(sc, BaseException)]
-    if not alive:
-        raise RuntimeError("geen Ollama-node beschikbaar")
-    return min(alive)[1]

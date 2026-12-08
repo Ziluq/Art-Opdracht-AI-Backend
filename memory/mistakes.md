@@ -1,6 +1,6 @@
 # Known Pitfalls
 
-- **2026-11-17** — `.gitignore` bevat `tests/`: nieuwe testbestanden worden niet getrackt. Gebruik `git add -f`.
+- **2026-11-17** — `.gitignore` bevatte `tests/` (tot V34): nieuwe testbestanden werden niet getrackt.
 - **2026-11-17** — Een `<img src>` naar `/api/...` stuurt geen Bearer-header; daarom `imageUrl()` in de frontend
   en `image_user` in de backend.
 - **2026-11-17** — Een Bash-heredoc met een groot bestand liep stuk in Git Bash ("unexpected EOF"); schrijf grote
@@ -78,3 +78,13 @@
   wacht op de GPU-server (modellenlijst). Niet meteen concluderen dat een sectie ontbreekt; wacht tot "Instellingen laden…" weg is.
 - **2026-12-08** — De gebruiker start `run.py` soms zelf (IDE, absoluut pad) vlak voordat Claude dat doet: dan twee backends op
   :8000. Check `netstat` en de parent-`CommandLine` van de processen; stop alleen je eigen kopie.
+- **2026-12-08** — Pillow's `Image.DecompressionBombError` is GEEN `OSError`: `except OSError` in `sparring._analyse`/`seen`
+  vangt hem niet. Een PNG van 21 KB met 182M pixels komt door de upload (alleen magic bytes) en laat daarna elke chat
+  falen. Opgelost in V34: vang `(OSError, Image.DecompressionBombError)` bij elke `Image.open` op werk van studenten.
+- **2026-12-08** — `ollama.client` heeft `timeout=300`, ook voor verbinden. Een GPU-node die pakketten laat vallen
+  (firewall) laat elke aanroep tot 300 s wachten. Opgelost in V34 voor `_gather` (`NODE_SECONDS`); nieuwe routes die
+  nodes vragen: ook een `wait_for`.
+- **2026-12-08** — `httpx.MockTransport` leest het hele verzoek in (`await request.aread()`): geheugen of streaming
+  testen kan er niet mee. Gebruik een eigen `httpx.AsyncBaseTransport` (zie `tests/test_gpu.py`).
+- **2026-12-08** — Een backend-container zonder volume `./data` verliest de geüploade beelden bij `docker rm`; de
+  database-rij blijft en de kaart toont een kapot beeld. Bij een tijdelijke teststack niet aanzien voor een bug.

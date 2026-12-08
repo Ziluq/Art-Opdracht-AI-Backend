@@ -252,7 +252,7 @@ class _Turn:
         for a in result["attachments"]:
             try:
                 images.append(_jpeg_b64(self.image_dir / a["image"].rsplit("/", 1)[1]))
-            except OSError:
+            except (OSError, Image.DecompressionBombError):  # bomb: te veel pixels, geen OSError
                 log.warning("beeld %s niet mee naar het model", a["image"])
         return {"images": images} if images else {}
 
@@ -262,7 +262,7 @@ class _Turn:
         path = self.image_dir / work["image"].rsplit("/", 1)[1]
         try:
             colors, image = palette(path), _jpeg_b64(path)
-        except OSError:  # bestand weg of een formaat dat Pillow niet leest
+        except (OSError, Image.DecompressionBombError):  # weg, onleesbaar of te veel pixels
             log.warning("werk %s niet te analyseren", work["id"])
             return {"fout": "beeld niet te lezen"}
         msg = await self.ask([{"role": "user", "content": DESCRIBE, "images": [image]}], format="json")
