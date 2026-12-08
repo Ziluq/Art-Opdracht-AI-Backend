@@ -6,6 +6,7 @@
   `node_services`, `platform_settings` (key/value voor het hele platform, V29). Nieuwe kolommen via `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` in SCHEMA.
   `initialize()` maakt de tabellen (SCHEMA); `unused_shas()` voor LoRA-opruimen.
 - `app/__init__.py` `lifespan` — volgorde: `Database().initialize()`, `initialize_mfa()`, `store.initialize()`.
+- `push.bat` bouwt+pusht `jsimons/art-ai-backend` en `jsimons/art-ai-frontend`; compose heeft `image:` naast `build:` (V33), andere machine: alleen compose + `.env`, `pull` + `up -d`.
 - `docker-compose.yml` — service `db` (postgres:17-alpine, volume `pgdata`, 127.0.0.1:5432); backend krijgt
   `DATABASE_URL` naar `db` via `environment` (overschrijft `.env`).
 

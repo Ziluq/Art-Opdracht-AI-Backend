@@ -2,6 +2,15 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V33 - 2026-12-08
+- `push.bat` (nieuw, zoals in de inference-repo): bouwt `jsimons/art-ai-backend:latest` (root) en
+  `jsimons/art-ai-frontend:latest` (`FrontEnd/`) en pusht ze naar Docker Hub. `docker-compose.yml`: `image:` bij
+  `backend` en `frontend` naast `build:`, zodat een andere machine met alleen compose + `.env` kan `pull`en.
+  `.dockerignore`: `FrontEnd` en `*.docx` niet meer in de backend-image (kleiner, het plan niet openbaar).
+  README sectie Docker: stappen voor een andere machine.
+- Check: map met alleen `docker-compose.yml` + `.env`, `docker compose -p otherpc up -d` (poorten via override),
+  dan `POST /auth/register` en `/auth/login` via de frontend-proxy: 201 en een token.
+
 ## V32 - 2026-12-08
 - Sparringpagina vult het hele scherm onder de kop. `App.jsx`: op `#/sparring` krijgt `.app-shell` de klasse
   `fill` (flex-kolom, `height: 100dvh`), `<main>` wordt `.main-sparring` (geen max-breedte, geen padding) en de

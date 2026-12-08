@@ -13,6 +13,7 @@ services:
       interval: 2s
       retries: 15
   backend:
+    image: jsimons/art-ai-backend:latest  # gebouwd en gepusht door push.bat
     build: .
     env_file: .env
     environment:
@@ -23,6 +24,7 @@ services:
     ports: ["8000:8000"]
     volumes: ["./data:/app/data"]
   frontend:
+    image: jsimons/art-ai-frontend:latest
     build: ./FrontEnd
     depends_on: [backend]
     ports: ["5173:80"]

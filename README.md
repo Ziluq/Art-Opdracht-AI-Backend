@@ -142,6 +142,18 @@ Docker). Compose zet zelf `DATABASE_URL` naar de `db`-container; die uit `.env` 
 
 Alleen Postgres starten, backend lokaal draaien: `docker compose up -d db`.
 
+**Op een andere machine, zonder broncode:** bouw en push de images hier met `docker login` en `push.bat`
+(`jsimons/art-ai-backend` en `jsimons/art-ai-frontend`). Zet op de andere machine alleen
+`docker-compose.yml` en een ingevulde `.env` in een map, dan:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Na een wijziging: hier opnieuw `push.bat`, daar weer `pull` en `up -d`. Let op: images op Docker Hub zijn
+standaard openbaar, met de broncode van de backend erin (geen `.env`, die staat in `.dockerignore`).
+
 De frontend toont eerst een inlogscherm (inloggen of account maken). Tweestapsverificatie aanzetten
 kan nu via http://localhost:8000/docs (`/auth/2fa/setup` en `/auth/2fa/confirm`).
 
