@@ -2,6 +2,17 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V32 - 2026-12-08
+- Sparringpagina vult het hele scherm onder de kop. `App.jsx`: op `#/sparring` krijgt `.app-shell` de klasse
+  `fill` (flex-kolom, `height: 100dvh`), `<main>` wordt `.main-sparring` (geen max-breedte, geen padding) en de
+  breadcrumb valt weg. `Sparring.jsx`: `.panel` weg van `.conversation-list` en `.chat`; de lijst is nu een
+  zijbalk tegen de linkerrand (volle hoogte, rand rechts, lijst scrolt binnenin), de chat neemt de rest.
+- `styles.css` `.chat`: `--chat-gutter` houdt berichten en invoer in een kolom van max 52rem in het midden,
+  anders staan vraag en antwoord op een breed scherm 1000px uit elkaar.
+- Telefoon (<= 760px): zoals eerst, lijst boven de chat (max 11rem), chat 78dvh, pagina scrolt.
+- Check: browser 1440x765 op `#/sparring` met 25 gesprekken: pagina scrolt 0px, zijbalk x 0-256 van kop tot
+  onderrand, lijst scrolt binnenin; iframe 390px: gestapeld, geen horizontale scroll; `#/portfolio` ongewijzigd.
+
 ## V31 - 2026-12-08
 - Review-fixes op V30. `sparring.run`: een LoRA waarvan alle werken weg zijn krijgt `LORA_WORKS_GONE` achter de
   systeemprompt i.p.v. `EMPTY_PORTFOLIO` ("Het portfolio is nog leeg" klopte niet: de student heeft wel werk).

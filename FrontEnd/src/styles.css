@@ -224,22 +224,26 @@ summary.text-link { padding-block: .75rem; }
   .viewer-grid:has(li + li) { grid-template-columns: 1fr 1fr; }  /* 3 of 4 beelden naast elkaar worden te klein op een telefoon */
 }
 
-/* Sparringpartner: gesprekken links, de chat rechts */
-.sparring-grid { display: grid; grid-template-columns: minmax(180px, 16rem) minmax(0, 1fr); gap: clamp(.9rem, 2vw, 1.65rem); align-items: start; }
-.conversation-list { padding: clamp(1rem, 2.25vw, 1.5rem); }
+/* Sparringpartner: vult het scherm onder de kop. Gesprekken als zijbalk tegen de linkerrand, de chat in de rest. */
+.app-shell.fill { display: flex; flex-direction: column; height: 100dvh; }
+.main-sparring { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.main-sparring > .error { margin: 1rem; }
+.sparring { flex: 1; min-height: 0; }
+.sparring-grid { display: grid; grid-template-columns: minmax(180px, 16rem) minmax(0, 1fr); height: 100%; }
+.conversation-list { display: flex; flex-direction: column; min-height: 0; padding: 1rem; border-right: 1px solid var(--line); background: #fff; }
 .conversation-list .pill { width: 100%; }
-.conversation-list ul { display: grid; gap: .25rem; margin-top: .9rem; max-height: 60vh; overflow-y: auto; }
+.conversation-list ul { display: grid; align-content: start; gap: .25rem; min-height: 0; margin-top: .9rem; overflow-y: auto; }
 .conversation-list li a { display: grid; gap: .1rem; min-height: 44px; padding: .5rem .6rem; border-radius: var(--radius); font-size: .82rem; }
 .conversation-list li a[aria-current] { background: var(--blue-tint); }
 .conversation-list strong { overflow-wrap: anywhere; font-weight: 600; }
 .conversation-list small { color: var(--color-muted); font-size: .72rem; }
-/* De chat vult het scherm; het gesprek scrolt binnenin, de invoer blijft onderaan. */
-.chat { display: flex; flex-direction: column; height: min(80dvh, 860px); min-height: 480px; overflow: hidden; }
+/* Het gesprek scrolt binnenin, de invoer blijft onderaan. Berichten en invoer in een leesbare kolom in het midden. */
+.chat { --chat-gutter: max(clamp(.75rem, 2vw, 1.5rem), (100% - 52rem) / 2); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
 .chat-header { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); }
 .chat-header h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 1rem; letter-spacing: -.01em; overflow-wrap: anywhere; }  /* volle titel staat in de lijst */
 .chat-header .subtitle { font-size: .8rem; line-height: 1.3; }
 .chat-avatar { display: grid; flex: none; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: var(--color-accent); color: #fff; font-size: 1.05rem; }
-.chat-log { display: flex; flex: 1; flex-direction: column; gap: 1rem; min-height: 0; overflow-y: auto; padding: 1.25rem clamp(.75rem, 2vw, 1.5rem); background: #f7f7f4; }
+.chat-log { display: flex; flex: 1; flex-direction: column; gap: 1rem; min-height: 0; overflow-y: auto; padding: 1.25rem var(--chat-gutter); background: #f7f7f4; }
 .chat-notice { display: flex; align-items: flex-start; gap: .5rem; align-self: center; max-width: 36rem; padding: .55rem .85rem; border: 1px solid #ece3c4; border-radius: var(--radius); background: #fdf8e6; color: #5c4d1c; font-size: .76rem; line-height: 1.45; }
 .chat-notice svg { flex: none; margin-top: .1rem; }
 .chat-row { display: flex; align-items: flex-start; gap: .6rem; max-width: min(85%, 40rem); }
@@ -272,7 +276,7 @@ summary.text-link { padding-block: .75rem; }
 .partner-thumbs img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); background: #f0f1ed; }
 .bubble > .partner-thumbs { max-width: 22rem; margin-top: .6rem; }
 .starter-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
-.chat-compose { padding: .75rem clamp(.75rem, 2vw, 1.25rem) 1rem; border-top: 1px solid var(--line); background: #fff; }
+.chat-compose { padding: .75rem var(--chat-gutter) 1rem; border-top: 1px solid var(--line); background: #fff; }
 .chat-compose .error { margin-top: 0; }
 
 /* Uitklap-uitleg: één stijl voor de hele app */
@@ -442,6 +446,8 @@ p.notice { padding: .75rem; }
   .main-content { padding-block: 1.75rem 3rem; }
   .portfolio-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .styles-grid, .sparring-grid, .home-grid, .info-models { grid-template-columns: minmax(0, 1fr); }
+  .app-shell.fill { height: auto; }
+  .conversation-list { border-right: 0; border-bottom: 1px solid var(--line); }
   .conversation-list ul { max-height: 11rem; }
   .chat { height: 78dvh; }
   .chat-row, .chat-row.wide { max-width: 100%; }

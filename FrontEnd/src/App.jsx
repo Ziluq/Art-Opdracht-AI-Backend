@@ -135,7 +135,7 @@ function Workspace({ account }) {
   }
 
   return (
-    <div className="app-shell">
+    <div className={'app-shell' + (page === 'sparring' ? ' fill' : '')}>
       <button className="skip-link" onClick={() => main.current.focus()}>Ga naar de inhoud</button>
       <header className="site-header">
         <div className="header-inner">
@@ -154,8 +154,8 @@ function Workspace({ account }) {
         </div>
         <TaskStatus tasks={tasks} finished={finished} onDismiss={dismiss} />
       </header>
-      <main id="main" className={page === 'home' ? 'main-home' : 'main-content'} tabIndex="-1" ref={main}>
-        {page !== 'home' && <p className="eyebrow breadcrumb">ArtLab&nbsp; / &nbsp;{pageNames[page] ?? 'Werkruimte'}</p>}
+      <main id="main" className={page === 'home' ? 'main-home' : page === 'sparring' ? 'main-sparring' : 'main-content'} tabIndex="-1" ref={main}>
+        {page !== 'home' && page !== 'sparring' && <p className="eyebrow breadcrumb">ArtLab&nbsp; / &nbsp;{pageNames[page] ?? 'Werkruimte'}</p>}
         {storageError && <p className="error" role="alert">Je portfolio kon niet worden geladen. Ververs de pagina om het opnieuw te proberen.</p>}
         {content}
       </main>

@@ -9,7 +9,9 @@
 - `src/pages/Portfolio.jsx` — massaal uploaden (file input multiple + slepen, `UploadStatus` per bestand),
   zoeken op titel, knop Verwijderen = kies-modus, bevestigen in `ConfirmDelete` (`<dialog>`, V14),
   `ImageViewer` (components.jsx, V31, ook gebruikt in de chat) om groot te bekijken, `Loras.jsx` eronder.
-- `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md).
+- `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md). Vult het scherm (V32): `App` zet `.app-shell.fill`
+  (100dvh) en `.main-sparring` op die route, zonder breadcrumb; gesprekken = zijbalk links, chat in de rest. Op een
+  telefoon (<= 760px) zet `.app-shell.fill { height: auto }` het weer terug naar gestapeld met scrollende pagina.
 - `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` (taal- en beeldmodel
   kiezen, `AddModel` controleert de naam tijdens typen via `/api/settings/chat-models/check`), `Servers`,
   `SystemPrompt` (V29, systeemprompt voor het hele platform, reset met bevestiging), `AccountSettings` (uitloggen, 2FA aan/uit, account verwijderen) met eigen `Dialog` (native `<dialog>`, padding op
