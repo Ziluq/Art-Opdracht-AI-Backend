@@ -2,7 +2,8 @@
 
 Een node is een index in HOSTS. Een node draait een of meer van: deze server (poort 8000), Ollama (11434)
 en ai-toolkit (8675). Elke client checkt zelf of zijn service er is: weigert de host de verbinding, dan
-draait die service daar niet. `nodes.services()` geeft het overzicht. Kies een node met `pick_node(model)`.
+draait die service daar niet. `nodes.services()` geeft het overzicht;
+de scheduler (app.util.scheduler) kiest de node.
 LoRA's staan in de backend als LORA_DIR/<sha256>.safetensors; de sha is ook het id op de node.
 """
 
@@ -20,7 +21,7 @@ HOSTS = [
     if h
 ]
 NODES = range(len(HOSTS))
-PORT = int(os.environ.get("INFERENCE_PORT", 8000))  # anders als de backend op dezelfde machine al 8000 heeft
+PORT = int(os.environ.get("INFERENCE_PORT", 8000))  # hetzelfde voor alle nodes
 LORA_DIR = Path(os.environ.get("LORA_DIR", "data/loras"))
 
 client = httpx.AsyncClient(
@@ -111,10 +112,6 @@ async def delete_lora(sha):
             raise res
 
 
-async def status(node):
-    return _check(await client.get(_url(node, "/v1/status"))).json()
-
-
 async def models(node):
     return [m["id"] for m in _check(await client.get(_url(node, "/v1/models"))).json()["data"]]
 
@@ -133,25 +130,3 @@ async def health(node):
         return (await client.get(_url(node, "/health"), timeout=5)).status_code == 200
     except httpx.HTTPError:
         return False
-
-
-async def pick_node(model, loras=()):
-    """Node-keuze uit de docs: model (straks) geladen > model gedownload > rest, daarna kortste wachtrij,
-    daarna een node die de LoRA's (shas) al heeft. Nodes die trainen of niet antwoorden slaan we over.
-    """
-    from app.util.inference import toolkit  # hier, want toolkit importeert deze module
-
-    async def score(n):
-        if await toolkit.busy(n):
-            raise RuntimeError("traint")
-        s = await status(n)
-        warm = (s["queue"][-1] if s["queue"] else s["loaded_model"]) == model  # None in queue = unload
-        downloaded = warm or model in await models(n)
-        missing = sum(sha not in s["loras"] for sha in loras)
-        return (not warm, not downloaded, len(s["queue"]) + (s["state"] != "idle"), missing)
-
-    scores = await asyncio.gather(*(score(n) for n in NODES), return_exceptions=True)
-    alive = [(sc, n) for sc, n in zip(scores, NODES) if not isinstance(sc, BaseException)]
-    if not alive:
-        raise InferenceError(503, "no_node", "geen inference-node beschikbaar")
-    return min(alive)[1]

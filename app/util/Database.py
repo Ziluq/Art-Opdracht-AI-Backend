@@ -144,15 +144,20 @@ class Database:
             return token
 
     def get_account(self, token: str):
-        """Geef de openbare accountgegevens terug als het sessietoken geldig en niet verlopen is."""
+        """Geef de openbare accountgegevens terug als het sessietoken geldig en niet verlopen is.
+
+        Elk gebruik verlengt de sessie tot een uur later: wie bezig is, wordt niet midden in een les uitgelogd.
+        """
         with self.connect() as conn:
             return conn.execute(
                 """
-                SELECT users.id, users.username,
-                       (users.mfa_secret IS NOT NULL) AS mfa_enabled
+                UPDATE auth_sessions
+                SET expires_at = CURRENT_TIMESTAMP + INTERVAL '1 hour'
                 FROM users
-                JOIN auth_sessions ON users.id = auth_sessions.user_id
-                WHERE token_hash = %s AND expires_at > CURRENT_TIMESTAMP
+                WHERE users.id = auth_sessions.user_id
+                  AND token_hash = %s AND expires_at > CURRENT_TIMESTAMP
+                RETURNING users.id, users.username,
+                          (users.mfa_secret IS NOT NULL) AS mfa_enabled
                 """,
                 (self.token_hash(token),),
             ).fetchone()

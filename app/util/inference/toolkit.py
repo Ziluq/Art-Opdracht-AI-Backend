@@ -7,10 +7,10 @@ backend mag erbij kunnen (firewall/VPN).
 Flow: create_dataset -> train -> job (pollen tot status completed/error) -> download_lora.
 """
 
-import asyncio
 import hashlib
 import json
 import os
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import quote
 
@@ -18,7 +18,7 @@ import httpx
 
 from app.util.inference import imagegen, ollama
 
-HOSTS, NODES = imagegen.HOSTS, imagegen.NODES
+HOSTS = imagegen.HOSTS
 PORT = 8675
 ROOT = "/app/ai-toolkit"  # in de container
 GPU = "0"  # één GPU per node
@@ -46,12 +46,13 @@ async def _post(node, path, **kw):
 async def create_dataset(node, name, files):
     """Maakt een dataset en uploadt beelden plus hun .txt-captions (zelfde naam). Geeft de opgeschoonde naam."""
     name = (await _post(node, "/api/datasets/create", json={"name": name}))["name"]
-    parts = [("files", (Path(p).name, Path(p).read_bytes())) for p in files]
-    await _post(node, "/api/datasets/upload", data={"datasetName": name}, files=parts)
+    with ExitStack() as opened:  # open bestanden: httpx stuurt ze in stukjes, niet 30 x 12 MB in het geheugen
+        parts = [("files", (Path(p).name, opened.enter_context(open(p, "rb")))) for p in files]
+        await _post(node, "/api/datasets/upload", data={"datasetName": name}, files=parts)
     return name
 
 
-def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps):
+def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps, lr, rank):
     return {
         "job": "extension",
         "config": {
@@ -63,7 +64,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
                     "sqlite_db_path": "./aitk_db.db",
                     "device": "cuda",
                     "trigger_word": trigger_word,
-                    "network": {"type": "lora", "linear": 32, "linear_alpha": 32},
+                    "network": {"type": "lora", "linear": rank, "linear_alpha": rank},
                     "save": {
                         "dtype": "bf16",
                         "save_every": 250,
@@ -89,7 +90,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
                         "gradient_checkpointing": True,
                         "noise_scheduler": scheduler,
                         "optimizer": "adamw8bit",
-                        "lr": 1e-4,
+                        "lr": lr,
                         "dtype": "bf16",
                     },
                     "logging": {"log_every": 1, "use_ui_logger": True},
@@ -112,9 +113,10 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
     }
 
 
-async def train(node, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000):
+async def train(node, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000, lr=1e-4,
+                rank=32):
     """Start een LoRA-training en geeft het job-id. `name` moet uniek zijn op de node (anders 409).
-    Sla de job op met store.add_job(HOSTS[node], job_id, ...) om hem na een herstart terug te vinden.
+    De scheduler bewaart job_id in de taak (store.tasks), zodat hij de training na een herstart terugvindt.
 
     Het basismodel kiest de applicatie:
       model: het model-blok van ai-toolkit, bv. {"name_or_path": "<hf-repo>", "arch": "<arch>",
@@ -122,10 +124,10 @@ async def train(node, name, dataset, trigger_word, model, scheduler, resolution,
       scheduler: noise scheduler en sampler, bv. "ddpm" of "flowmatch"
       resolution: trainingsresoluties, bv. [512] of [512, 768, 1024]; de eerste is ook de samplegrootte
       guidance_scale: voor de tussentijdse samples
+      lr, rank: leersnelheid en LoRA-rank (linear = linear_alpha)
     """
-    config = _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps)
+    config = _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps, lr, rank)
     job = await _post(node, "/api/jobs", json={"name": name, "gpu_ids": GPU, "job_config": config})
-    # Eerst in de wachtrij zetten: dan telt de node als busy() en sturen pick_node's er niets meer heen.
     await _get(node, f"/api/jobs/{job['id']}/start")
     await imagegen.unload(node)  # wacht ook op beeldtaken die al in de wachtrij stonden
     await ollama.unload(node)
@@ -195,34 +197,3 @@ async def available(node):
         return True
     except httpx.HTTPError:
         return False
-
-
-async def busy(node):
-    """True als er een training loopt of klaarstaat. Dan geen beeld- of chattaken naar deze node.
-
-    Geen ai-toolkit op de node (verbinding geweigerd): dan traint hij ook niet. Andere fouten gooien we,
-    zodat pick_node de node overslaat in plaats van er taken heen te sturen tijdens een training.
-    """
-    try:
-        return bool(await _active(node))
-    except httpx.ConnectError:
-        return False
-
-
-async def pick_node():
-    """Node met de minste actieve trainingen, daarna de kortste beeldwachtrij."""
-
-    async def score(n):
-        active = await _active(n)  # geen ai-toolkit: fout, dus overgeslagen
-        try:
-            s = await imagegen.status(n)
-            load = len(s["queue"]) + (s["state"] != "idle")
-        except httpx.ConnectError:  # geen inference-server op deze node
-            load = 0
-        return (active, load)
-
-    scores = await asyncio.gather(*(score(n) for n in NODES), return_exceptions=True)
-    alive = [(sc, n) for sc, n in zip(scores, NODES) if not isinstance(sc, BaseException)]
-    if not alive:
-        raise RuntimeError("geen ai-toolkit-node beschikbaar")
-    return min(alive)[1]

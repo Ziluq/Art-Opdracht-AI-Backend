@@ -21,3 +21,13 @@ _Last updated: 2026-11-25, beeld- en chatroutes vervangen door gesprekken._
   `trainer.IMAGE_MODELS` staan; maat/stappen/train-instellingen per model staan daar, V20).
 - `GET /api/servers` (V20): per host `store.services()` + lopende taak + `ollama.models`/`imagegen.models` (alleen als
   die service aan stond, `wait_for` 10 s; de httpx-clients hebben time-outs tot 300 s). Lokale Docker-test: `INFERENCE_HOSTS=host.docker.internal`.
+
+- V34: `tests/test_queue.py` test `tick`/`recover` met een nep-store; `tests/test_gpu.py` de node-time-out van
+  `_gather` en het streamen van `toolkit.create_dataset`. Er is geen `pick_node` meer: de scheduler kiest de node.
+  `prune_tasks` haalt ook `error`-taken weg na een dag. `tests/` staat niet meer in `.gitignore`.
+
+- V35: backend luistert op **8080** (Dockerfile, compose, nginx, vite, run.py); 8000 blijft voor de inference-server.
+  Op één machine: `INFERENCE_HOSTS=host.docker.internal`, op Linux plus `extra_hosts: host-gateway`.
+  `INFERENCE_PORT` geldt voor alle nodes; een host met eigen poort (`ip:9000`) kan niet, de clients plakken de poort erachter.
+- Routes opsommen (bv. README-check): `app.routes` toont alleen `_IncludedRouter`-objecten (nieuwe FastAPI);
+  gebruik `app.openapi()["paths"]`. De README heeft een routetabel per onderwerp; houd die gelijk aan de code.

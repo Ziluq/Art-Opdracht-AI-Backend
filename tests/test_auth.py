@@ -83,6 +83,35 @@ class AuthIntegrationTest(unittest.TestCase):
                 with db.connect() as conn:
                     conn.execute("DELETE FROM users WHERE username = ANY(%s)", (names,))
 
+    def test_sessie_loopt_een_uur_na_het_laatste_gebruik(self):
+        # Een les duurt langer dan een uur: wie bezig is, wordt niet midden in een chat uitgelogd.
+        name, password = f"test_{uuid4().hex}", "Test-wachtwoord-123!"
+        with patch("app.scheduler.run", new=AsyncMock()), TestClient(app) as client:
+            db = app.state.database
+            try:
+                client.post("/auth/register", json={"username": name, "password": password})
+                token = client.post("/auth/login", json={"username": name, "password": password}).json()["access_token"]
+                header = {"Authorization": f"Bearer {token}"}
+
+                def minutes_left(set_to=None):
+                    with db.connect() as conn:
+                        if set_to:
+                            conn.execute("UPDATE auth_sessions SET expires_at = CURRENT_TIMESTAMP + %s::interval"
+                                         " WHERE token_hash = %s", (set_to, db.token_hash(token)))
+                        return conn.execute("SELECT EXTRACT(EPOCH FROM expires_at - CURRENT_TIMESTAMP) / 60 AS m"
+                                            " FROM auth_sessions WHERE token_hash = %s",
+                                            (db.token_hash(token),)).fetchone()["m"]
+
+                minutes_left("2 minutes")  # na 58 minuten werken
+                self.assertEqual(client.get("/auth/me", headers=header).status_code, 200)
+                self.assertGreater(minutes_left(), 59)
+                minutes_left("-1 second")  # een uur niets gedaan: verlopen, en gebruik verlengt hem niet
+                self.assertEqual(client.get("/auth/me", headers=header).status_code, 401)
+                self.assertLess(minutes_left(), 0)
+            finally:
+                with db.connect() as conn:
+                    conn.execute("DELETE FROM users WHERE username = %s", (name,))
+
 
 if __name__ == "__main__":
     unittest.main()

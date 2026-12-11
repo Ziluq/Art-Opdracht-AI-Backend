@@ -2,6 +2,232 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V39 - 2026-12-11
+- `README.md` nagelopen tegen de code en herschreven, helemaal in het Nederlands. Fouten eruit:
+  `GET /api/settings/chat-catalog` bestaat niet meer (nu `GET /api/settings/chat-models/check?name=`), VS Code
+  F5-config (`.vscode` bestaat niet), `tests/test_store.py` (bestaat niet), "`.gitignore` negeert `tests/`"
+  (niet meer), "2FA alleen via /docs" (staat in Instellingen), "pull het chatmodel eerst" (scheduler doet het
+  zelf), `analyseer_portfolio` als tool (de backend roept het vooraf zelf aan).
+- Toegevoegd: alle `/auth`- en `/api/settings`-routes in tabellen per onderwerp, `.../image-models/<id>/reset`,
+  taaksoort `chat_model`, `system_prompt`, tabellen `custom_models`/`platform_settings`. Dubbele stukken
+  (wachtrij 2x, accounts 3x) samengevoegd. `uvicorn --reload --env-file` vervangen: werkt niet op Windows
+  (zie `run.py`).
+- Check: routes in README vs. `app.openapi()` vergeleken met een script (0 verschillen);
+  `uvicorn app:app --port 8080 --env-file .env` → `/docs` 200, `/api/portfolio` 401, `/` 404.
+
+## V38 - 2026-12-11
+- Instellingen opnieuw ingedeeld (wens gebruiker: "ziet er slecht uit"; koos "menu links, inhoud rechts").
+  `FrontEnd/src/pages/Settings.jsx`: menu `GROUPS` (Sparringpartner, Account, Geavanceerd) met eigen adres
+  `#/instellingen/<onderdeel>` (`App.jsx` geeft `section` mee). Onderdelen blijven gemount (`Group` met `hidden`),
+  zodat een half getypte systeemprompt niet weg is. `settings` en `useServers` zitten nu in `Settings`.
+- Rijen i.p.v. losse velden: `SettingRow` (naam, waarde, knop). Taal-/beeldmodel tonen "Standaard" of de link
+  "Standaard gebruiken"; knop heet "Wijzigen" (aria-label per model). `ModelsLoading` = skeleton-rijen.
+- Geavanceerd = systeemprompt (breder vak, regels uit `sparring.SYSTEM` passen) + GPU-servers. Storing: `Outages`
+  bij Sparringpartner, alleen voor een service die op geen enkele server draait; Vernieuwen staat per server.
+- Model-pop-up: `Dialog` kreeg `footer` (vaste knoppenbalk); `.dialog.wide` heeft een vaste hoogte, lijst en
+  instellingen scrollen apart. Lijst toont "In gebruik"/"Aangepast" als tekst, geen "Vast"-chip meer. LoRA-velden
+  zitten in `<details className="model-advanced">` (dicht, open bij toevoegen); `onInvalidCapture` klapt hem open
+  bij een fout veld. Standaard-taalmodel: velden nu disabled.
+- `FrontEnd/src/styles.css`: `.settings-layout/-nav/-group`, `.setting-row`, `.dialog-footer`, `.picker-head`,
+  `.model-advanced`; weg: `.settings-section`, `.settings-body`, `.account-row`, `.picker-actions`. Telefoon
+  (<= 760px): menu als drie gelijke knoppen boven het paneel, pop-up in één scroll.
+- `Outages` meldt ook als geen enkele server Ollama én de beeldserver samen heeft (chat werkt dan niet), ook al
+  draait elk wel ergens.
+- `Dialog` sluit zichzelf als zijn onderdeel verborgen wordt (context `GroupVisible`): een open `showModal()` in
+  een `hidden` groep (Terug-knop of menu) maakte de hele pagina onklikbaar.
+- `FrontEnd/src/services/ai.js`: `getSettings`/`listServers` geven een eigen laadfout ("Instellingen laden lukt nu
+  niet.") i.p.v. de standaard "Opslaan is mislukt". `Settings.jsx`: nieuwe `LoadError` (melding + knop "Opnieuw
+  laden") bij instellingen, systeemprompt en GPU-servers; `Settings` kreeg `load()` voor die knop.
+- Check: `cd FrontEnd && npx vite build`; browser op 1529px en 390px (iframe), alle flows doorgelopen.
+
+## V37 - 2026-12-11
+- Vaste beeldmodellen (SD 1.5, Qwen-Image 2.1, Z-Image Turbo) zijn nu aan te passen, met "Standaard terugzetten"
+  (wens gebruiker, net als de systeemprompt). `trainer.image_models()`: een `custom_models`-rij met de naam van een
+  vast model vervangt diens instellingen, `changed=True`; `_image_model_out` geeft `changed` mee.
+- `app/routes/ai.py`: `PUT /api/settings/image-models/<id>` mag ook voor vaste modellen (`_known_image_model`); nieuw
+  `POST .../<id>/reset` (alleen vaste modellen, 404 anders). DELETE op een vast model blijft 403.
+  `store.delete_custom_model` kreeg `unchoose=False`, zodat terugzetten niemands modelkeuze wist.
+- `FrontEnd/src/pages/Settings.jsx` `ImageModelForm`: geen `locked` meer; vast model toont tag "Aangepast" of
+  "Standaardinstellingen", tekstlink "Standaard terugzetten" met bevestiging bovenaan het formulier; geen
+  "Model verwijderen" voor vaste modellen. Lijst: tag "Aangepast", tooltip van "Vast" aangepast.
+  `services/ai.js`: `resetImageModel`.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_model_settings` (faalt op V36, slaagt nu).
+
+## V36 - 2026-12-11
+- Taal- en beeldmodellen toevoegen en instellen in één pop-up (wens gebruiker; draait V20 "vaste lijst" terug).
+  Backend: tabel `custom_models` (kind `image`|`chat`, voor iedereen) in `app/util/store.py` met
+  `custom_models`, `save_custom_model`, `delete_custom_model` (zet `users.image_model/chat_model` terug op NULL) en
+  `loras_on`. `app/util/trainer.py`: `image_models()` = eigen + vaste (`IMAGE_MODELS`, `train` nu een dict),
+  `TRAIN_DEFAULTS`, `ARCHS` (beeld-archs van ai-toolkit beb9482); `generate_params` stuurt ook `negative_prompt`.
+  `toolkit.train`/`_job_config` kregen `lr` en `rank`. `sparring._Turn.ask` voegt eigen Ollama-opties per model toe.
+- Routes (`app/routes/ai.py`): `POST/PUT/DELETE /api/settings/image-models[/<id>]` (HF-check, 403 vast, 409 bij
+  LoRA's), `PUT /api/settings/chat-models/<naam>/options`, `DELETE /api/settings/chat-models/<naam>` (ollama delete
+  op alle nodes, 403 op `CHAT_MODEL`). `GET /api/settings` geeft nu ook `chat_options`, `default_chat_options`,
+  `image_archs` en per beeldmodel `builtin` + `settings`.
+- Frontend: `Settings.jsx` `ModelPicker` (native `<dialog>` via `Dialog wide`) met `ImageModelForm`,
+  `ChatModelForm`, `DeleteModel` (bevestigen in de pop-up zelf); de losse sectie "Taalmodel toevoegen" is weg
+  (`AddModel` staat in de pop-up, `Downloads` apart). `services/ai.js`: `addImageModel`, `saveImageModel`,
+  `deleteImageModel`, `saveChatOptions`, `deleteChatModel`. CSS: `.picker`, `.model-option`, `.model-grid`,
+  `.check`, `.model-current`; witte tekst op `.pill.danger` in een `.notice`.
+- Check: `python -m unittest tests.test_model_settings tests.test_sparring tests.test_conversations`
+
+## V35 - 2026-12-08
+- Backend draait nu op poort 8080 i.p.v. 8000, zodat de inference-server (8000) op dezelfde machine kan
+  zonder `INFERENCE_PORT` te wijzigen. Aangepast: `Dockerfile` (uvicorn `--port 8080`), `docker-compose.yml`
+  (`8080:8080`), `FrontEnd/nginx.conf` (`proxy_pass http://backend:8080`), `FrontEnd/vite.config.js` (proxy),
+  `run.py` (uvicorn `--port 8080`), README (URL's, `INFERENCE_PORT`-rij, "alles op één machine" zonder 8001,
+  Linux-tip `extra_hosts: host-gateway`), comment bij `imagegen.PORT`.
+- Na `push.bat` moet de andere machine ook de nieuwe compose hebben (poort 8080).
+- Check: `docker compose up -d --build backend frontend`, dan `curl localhost:8080/docs` (200) en
+  `POST localhost:5173/auth/login` (antwoord van de backend via nginx); idem via `python run.py` (vite-proxy).
+
+## V34 - 2026-12-08
+Fixes uit de repo-audit (ponytail-audit, 10 punten).
+- `sparring._analyse` en `_Turn.seen` vangen ook `Image.DecompressionBombError` (geen `OSError`): een klein bestand
+  met heel veel pixels liet elke chat van die student falen. Test `test_een_te_groot_beeld_laat_de_chat_niet_falen`.
+- `routes/ai._gather`: elke node krijgt `NODE_SECONDS = 10` (`asyncio.wait_for`). Een node achter een firewall liet
+  `GET/PUT /api/settings` (en Uitleg) tot 300 s hangen, bij opslaan 2x. Test `tests/test_gpu.py`.
+- Sessietoken niet meer in logs: `Dockerfile` uvicorn `--no-access-log`, `nginx.conf` eigen
+  `location /api/portfolio/images/` met `access_log off` (beeld-URL's dragen `?token=`).
+- `.gitignore`: `tests/` eruit, zodat nieuwe tests in git komen. De 5 kapotte oude tests (litesqldb, pick_node) staan
+  nog lokaal: verwijderen vraagt akkoord van de gebruiker.
+- `tests/test_queue.py` (nieuw): `scheduler.tick` (elke vrije node een andere taak, oudste eerst, services en bezet)
+  en `scheduler.recover` (chat terug in de wachtrij, training verder volgen of mislukt).
+- Weg: `imagegen.status`/`pick_node`, `ollama.pick_node`, `toolkit.busy`/`pick_node` (nergens gebruikt; de scheduler
+  kiest de node), ongebruikte imports, README-voorbeeld met `pick_node`, docstring over het niet-bestaande `store.add_job`.
+- `Database.get_account`: `UPDATE auth_sessions ... RETURNING` verlengt de sessie bij elk gebruik tot 1 uur later;
+  eerst verliep hij hard 1 uur na inloggen, ook midden in een chat. Test `test_sessie_loopt_een_uur_na_het_laatste_gebruik`.
+- `store.prune_tasks`: ook `error`-taken weg na `KEEP_DONE_DAYS` (die van een verwijderd gesprek ruimde niemand op).
+  Een mislukte training verdwijnt dus na een dag vanzelf uit de lijst. Test `PruneTasksTest`.
+- Frontend: `data.js` (`palettes`) en `.art-shapes` weg; `Art` toont altijd het beeld (elk werk heeft er een), met de
+  vaste laadkleur `#f5d9e5` die het al had.
+- `toolkit.create_dataset` stuurt open bestanden (`ExitStack`) i.p.v. `read_bytes()`: piek 60 MB -> < 10 MB bij
+  30 x 2 MB in de test (`tests/test_gpu.py`; `httpx.MockTransport` leest zelf alles in, daarom een eigen transport).
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_app tests.test_auth tests.test_mfa tests.test_sparring
+  tests.test_library tests.test_conversations tests.test_default_model tests.test_gpu tests.test_queue` (52 OK).
+  Logs: images gebouwd, `GET /api/portfolio/images/<x>?token=` -> token in geen enkele container-log.
+
+## V33 - 2026-12-08
+- `push.bat` (nieuw, zoals in de inference-repo): bouwt `jsimons/art-ai-backend:latest` (root) en
+  `jsimons/art-ai-frontend:latest` (`FrontEnd/`) en pusht ze naar Docker Hub. `docker-compose.yml`: `image:` bij
+  `backend` en `frontend` naast `build:`, zodat een andere machine met alleen compose + `.env` kan `pull`en.
+  `.dockerignore`: `FrontEnd` en `*.docx` niet meer in de backend-image (kleiner, het plan niet openbaar).
+  README sectie Docker: stappen voor een andere machine.
+- Check: map met alleen `docker-compose.yml` + `.env`, `docker compose -p otherpc up -d` (poorten via override),
+  dan `POST /auth/register` en `/auth/login` via de frontend-proxy: 201 en een token.
+
+## V32 - 2026-12-08
+- Sparringpagina vult het hele scherm onder de kop. `App.jsx`: op `#/sparring` krijgt `.app-shell` de klasse
+  `fill` (flex-kolom, `height: 100dvh`), `<main>` wordt `.main-sparring` (geen max-breedte, geen padding) en de
+  breadcrumb valt weg. `Sparring.jsx`: `.panel` weg van `.conversation-list` en `.chat`; de lijst is nu een
+  zijbalk tegen de linkerrand (volle hoogte, rand rechts, lijst scrolt binnenin), de chat neemt de rest.
+- `styles.css` `.chat`: `--chat-gutter` houdt berichten en invoer in een kolom van max 52rem in het midden,
+  anders staan vraag en antwoord op een breed scherm 1000px uit elkaar.
+- Telefoon (<= 760px): zoals eerst, lijst boven de chat (max 11rem), chat 78dvh, pagina scrolt.
+- Check: browser 1440x765 op `#/sparring` met 25 gesprekken: pagina scrolt 0px, zijbalk x 0-256 van kop tot
+  onderrand, lijst scrolt binnenin; iframe 390px: gestapeld, geen horizontale scroll; `#/portfolio` ongewijzigd.
+
+## V31 - 2026-12-08
+- Review-fixes op V30. `sparring.run`: een LoRA waarvan alle werken weg zijn krijgt `LORA_WORKS_GONE` achter de
+  systeemprompt i.p.v. `EMPTY_PORTFOLIO` ("Het portfolio is nog leeg" klopte niet: de student heeft wel werk).
+- Eén beeldvenster: `ImageViewer({ items, onClose })` in `FrontEnd/src/components.jsx` vervangt `Viewer` (Portfolio.jsx)
+  en `Compare` (Sparring.jsx). Portfolio geeft één item `{id, image, label: title}`. Padding zit nu in `.viewer-body`,
+  dus in Portfolio sluit een klik in de witte rand het venster niet meer (alleen ernaast). aria-label = de labels.
+- CSS: `.compare*` en `.viewer-title` weg; `.viewer-body`, `.viewer-grid`. Breder venster en 2 kolommen op een telefoon
+  via `:has(li + li)` in plaats van de JS-klasse `many`.
+- Check: `.venv/Scripts/python -m unittest tests.test_sparring tests.test_conversations` en `npm run build` in `FrontEnd/`.
+
+## V30 - 2026-12-08
+- Selectie portfolio (Trello): met een LoRA ziet de sparringpartner alleen de werken waarop die LoRA getraind is.
+  `_Turn.__init__` in `app/util/sparring.py` filtert `self.works` op `lora["dataset_id"]`; `_Turn.dataset()` is weg.
+  Eerst gebruikte alleen de analyse vooraan de LoRA-werken: `toon_beelden` en het automatische bewijs (`evidence`)
+  konden werken van buiten de LoRA tonen. Zijn alle werken van de LoRA weg, dan geen terugval op het hele portfolio
+  meer: het model krijgt `EMPTY_PORTFOLIO` en geen bewijs.
+- Beelden naast elkaar tonen (Trello): klik op een beeld in het gesprek opent `Compare` (`FrontEnd/src/pages/Sparring.jsx`),
+  een `<dialog>` met alle beelden van dat bericht groot naast elkaar plus hun labels (met/zonder LoRA, sterktes).
+  Was: elk beeld los in een nieuw tabblad. CSS `.compare`, `.compare-body`, `.compare-grid` (2 kolommen onder 760px),
+  `.evidence-grid button` in `styles.css`.
+- Tests: `test_met_lora_alleen_genoemde_werken_van_de_lora_als_bewijs`, `test_met_lora_geen_werk_buiten_de_lora_tonen`,
+  `test_lora_waarvan_alle_werken_weg_zijn_ziet_geen_werk` (falen op V29); de bestaande bewijs-test draait nu zonder LoRA.
+- Check: `.venv/Scripts/python -m unittest tests.test_sparring tests.test_conversations` en `npm run build` in `FrontEnd/`.
+
+## V29 - 2026-12-02
+- Systeemprompt aanpasbaar in Instellingen, voor het hele platform. Nieuwe tabel `platform_settings` (key/value,
+  `store.system_prompt()` / `set_system_prompt()`); geen rij = `sparring.SYSTEM` uit de code. `sparring.run` gebruikt
+  `store.system_prompt() or SYSTEM`; `NO_LORA` en `EMPTY_PORTFOLIO` komen er nog steeds achter.
+- `GET/PUT /api/settings` (`app/routes/ai.py`): velden `system_prompt` en `default_system_prompt`. Leeg, null of gelijk
+  aan de standaard = rij weg (terug naar standaard). Max 20.000 tekens. Iedereen mag hem aanpassen (geen admins,
+  `shortcut:`-commentaar).
+- Frontend `pages/Settings.jsx`: sectie "Systeemprompt" (`SystemPrompt`): textarea `.prompt-editor`, label
+  Standaard/Aangepast, Opslaan, Wijzigingen weggooien, en "Standaard terugzetten" met bevestigingsdialoog.
+  CSS `.prompt-editor`, `.prompt-actions` in `styles.css`.
+- `tests/test_conversations.py`: `IMAGES` miste Z-Image Turbo (sinds commit 228d3da), daardoor faalde de test al.
+- Check: `.venv/Scripts/python -m unittest tests.test_sparring tests.test_conversations`
+
+## V28 - 2026-12-02
+- Knop "Dat herken ik niet" werkte niet met Qwen3.8-27B (V27): `sparring.run` zette `REJECT_HINT` als tweede
+  system-bericht achteraan, en de chat-template van Qwen3.8 weigert dat ("System message must be at the beginning").
+  Nu plakt `run` de hint als `[Instructie: ...]` achter het laatste user-bericht (alleen naar het model, niet
+  opgeslagen). Getest op de node, 5x elk: Qwen3.8-27B 0/5 -> 5/5, qwen3-vl:8b-instruct 5/5 -> 5/5.
+- Test `test_afwijzen_zet_een_extra_instructie_vlak_voor_het_antwoord` aangepast: één system-bericht, hint in het
+  user-bericht, niet opgeslagen. Faalt op de oude code.
+- Check: `python -m unittest tests.test_sparring`
+
+## V27 - 2026-12-02
+- Standaard-taalmodel (`CHAT_MODEL` in `.env` en `.env.example`) is nu `hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q2_K_XL`
+  (was `qwen3-vl:8b-instruct` / `qwen3-vl:4b-instruct`). Getest op de node (Ollama 0.40.16, RX 7800 XT): tools +
+  vision, tool-aanroep en beeld herkennen goed, ~70 tok/s, 10,4 GB VRAM. Ollama's eigen `qwen3.8:27b` (17,7 GB) past
+  niet; Bonsai ternary (`prism-ml/Ternary-Bonsai-2-27B-gguf`) laadt niet op Ollama. Code-default in `sparring.py` blijft.
+- Check: `python -c "from dotenv import load_dotenv; load_dotenv(); from app.util import sparring; print(sparring.CHAT_MODEL)"`
+
+## V26 - 2026-12-02
+- Instellingen opnieuw ontworpen en naar `FrontEnd/src/pages/Settings.jsx` verhuisd (uit `App.jsx`). Eén `.panel
+  .settings` (max 65rem) met `.settings-section`s: titel links (12.5rem), velden rechts, op een telefoon eronder.
+  Secties: Sparringpartner (`Select` met eigen pijltje, "Opgeslagen" onder het gekozen veld in `.field-status` met vaste
+  hoogte, "Standaard gebruiken"), Taalmodel toevoegen (zonder `<datalist>`; downloads met `<progress>`), GPU-servers
+  (services als stip + tekst i.p.v. knop-achtige vakjes, `.notice.error` met "Vernieuwen" als een service uit staat),
+  Account (nieuw).
+- Account: Uitloggen (stond los bovenaan), tweestapsverificatie aan/uit in een `<dialog>` (wachtwoord → QR + code →
+  8 herstelcodes) en account verwijderen (typ je gebruikersnaam). Aan- en uitzetten trekt alle sessies in
+  (`Database.confirm_mfa`/`disable_mfa`), dus de dialoog eindigt met "Opnieuw inloggen".
+- `request()` in `services/portfolio.js` kreeg `keepSession`: 2FA-routes geven 401 op een fout wachtwoord of foute code,
+  dat logde je eerst meteen uit. Bij 401 toont hij nu de eigen foutzin i.p.v. "Ongeldige inloggegevens of verlopen sessie".
+- `POST /auth/2fa/setup?format=json` geeft ook `qr` (data-URL van dezelfde PNG): elke setup maakt een nieuwe sleutel,
+  dus QR en sleutel moeten uit één aanvraag komen (`app/routes/auth.py`, `MFASetup.qr`).
+- Design system in `styles.css`: accent #324E83 = klikbaar (`.pill.primary` is nu blauw i.p.v. zwart, hover #263D68),
+  focus 2px op 2px afstand (was 3px op 4px, zweefde los van velden), veldrand `--border-input` #8A9099 (3,2:1; was
+  #AEB6C1, ~2:1), nieuwe tokens `--line-soft`, `--ok*`, `--bad*`, klassen `.control`, `.notice`, `.tag`,
+  `.pill.danger-quiet`, grijze uitgeschakelde knoppen. Raakt ook Login, Portfolio en Sparring (blauwe knoppen).
+- Weg: `GET /api/settings/chat-catalog` en `getChatCatalog` (de datalist was de enige gebruiker; `ollama.library()`
+  blijft voor de modelcheck).
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_mfa tests.test_library` en `npm run build` in `FrontEnd/`.
+
+## V25 - 2026-12-02
+- Taalmodel toevoegen controleert de naam terwijl je typt. Nieuw: `ollama.lookup(name)` in
+  `app/util/inference/ollama.py` leest alleen de manifest (`registry.ollama.ai/v2/...` of `hf.co/v2/...`), downloadt
+  niets. Ollama: beelden/tools uit de labels op ollama.com/library/<naam> (manifest is onbetrouwbaar: qwen2.5vl heeft
+  geen projector-laag). Zonder maat (`qwen3-vl`) = versies uit de catalogus met grootte; 404 = suggestie via `difflib`.
+  Hugging Face: `huggingface.co/...`-URL wordt `hf.co/...`; 400 "quantization" = verkeerde versie, 400 anders = geen
+  GGUF, 401/404 = bestaat niet; beelden/tools `None` (pas na downloaden bekend).
+- Route `GET /api/settings/chat-models/check?name=` in `app/routes/ai.py` (502 als ollama.com/HF niet antwoordt; de
+  frontend laat Toevoegen dan toch toe). `ChatModelIn` staat nu `hf.co/gebruiker/repo[:tag]` toe, geen andere host.
+- `AddModel` in `FrontEnd/src/App.jsx` herschreven naar het ontwerp (8 toestanden): 400 ms debounce + AbortController,
+  icoon in het veld, `model-facts`/`capability`-chips, "Kies een versie", "Bedoel je ...?", "Staat er al" met knop
+  "Gebruik als taalmodel". `checkChatModel` in `services/ai.js`, CSS onder `.add-model-field` in `styles.css`.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_library`
+
+## V24 - 2026-12-02
+- Nieuw vast beeldmodel Z-Image Turbo: `app/util/trainer.py` `IMAGE_MODELS["Tongyi-MAI/Z-Image-Turbo"]`, 1024x1024,
+  9 stappen (= 8 echte), `guidance_scale` 0.0. Trainen met ai-toolkit-preset `arch: "zimage:turbo"` + training-adapter
+  `ostris/zimage_turbo_training_adapter/..._v2.safetensors`, qfloat8, low_vram, resoluties [512, 768].
+- `generate_params(model)` geeft nu ook `guidance_scale` mee als het model er een heeft: diffusers' `ZImagePipeline`
+  gebruikt anders 5.0, fout voor een gedistilleerd model. SD 1.5 en Qwen krijgen niets extra's.
+- Waarom niet FLUX.3 Klein (gevraagd): de ComfyUI-repo heeft geen `model_index.json`, de originele laadt alleen met
+  `ModularPipeline` uit diffusers git main (beeldserver staat op 0.42.1), is gated en vraagt ~31 GB.
+- README: modellenlijst en `IMAGE_MODEL`-rij.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_sparring` (nieuwe test faalt op de oude code).
+  Live beeld en training op de GPU-node: nog niet gedaan, node was offline.
+
 ## V23 - 2026-12-01
 - Elke observatie krijgt bewijs (Trello "Observaties onderbouwen met eigen werk"): `app/util/sparring.py`
   `_Turn.evidence(answer)`. Heeft een antwoord geen beelden (niet bij "Dat herken ik niet", leeg portfolio of

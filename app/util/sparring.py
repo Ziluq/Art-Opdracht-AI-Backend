@@ -77,7 +77,8 @@ PORTFOLIO_ASK = "Bekijk mijn portfolio."
 PORTFOLIO_DONE = "Ik heb je portfolio bekeken."
 
 # De knop "Dat herken ik niet" (SP-04). Een 8B-model verdedigt zich anders vaak; een instructie vlak voor het
-# antwoord volgt het wel. Alleen voor deze beurt, niet opgeslagen.
+# antwoord volgt het wel. Alleen voor deze beurt, niet opgeslagen. Achter het bericht van de student, niet als eigen
+# system-bericht: Qwen3.8 weigert een system-bericht dat niet vooraan staat ("System message must be at the beginning").
 REJECT = "Dat herken ik niet"
 REJECT_HINT = (
     "De student herkent je laatste observatie niet. Dat mag. Herhaal of verdedig je observatie niet en roep geen "
@@ -92,7 +93,14 @@ EMPTY_PORTFOLIO = (
     "niets over het werk, de kleuren of de stijl van de student. Beelden maken met genereer_beelden kan wel."
 )
 
-NO_LORA = "\n\nDeze student heeft voor dit gesprek geen LoRA gekozen: genereer_beelden kan alleen met sterkte 0."
+# Een LoRA waarvan alle werken uit het portfolio verwijderd zijn: de student heeft wel werk, het model kent het niet.
+LORA_WORKS_GONE = (
+    "\n\nDe werken waarop deze LoRA getraind is, staan niet meer in het portfolio: je hebt geen enkel werk van de "
+    "student gezien. Zeg dus niets over het werk, de kleuren of de stijl van de student. Beelden maken met "
+    "genereer_beelden kan wel."
+)
+
+NO_LORA ="\n\nDeze student heeft voor dit gesprek geen LoRA gekozen: genereer_beelden kan alleen met sterkte 0."
 
 DESCRIBE = (
     "Beschrijf dit kunstwerk feitelijk en zonder oordeel, in het Nederlands. Geef JSON met de sleutels kleur, "
@@ -170,7 +178,11 @@ class _Turn:
         self.image_dir = Path(task["payload"]["image_dir"])
         self.lora = store.get_lora(self.user_id, conv["lora_id"]) if conv["lora_id"] else None
         self.works = store.list_works(self.user_id)
+        if self.lora:  # met een LoRA bestaan alleen de werken waarop hij getraind is (analyse, tonen, bewijs)
+            ids = set((self.lora["dataset_id"] or "").split(","))
+            self.works = [w for w in self.works if w["id"] in ids]
         self.model = store.chat_model(self.user_id) or CHAT_MODEL  # gekozen in Instellingen
+        self.chat_options = {name: m["settings"] for name, m in store.custom_models("chat").items()}
         self.image_model = trainer.chosen_model(self.user_id)
         self.on_gpu = None
         self.done = set()  # tool-aanroepen in deze beurt: het model herhaalt zich soms
@@ -184,7 +196,9 @@ class _Turn:
         await self.gpu("llm")
         for attempt in (1, 2):
             try:
-                return await ollama.chat(self.node, self.model, messages, think=False, options=OPTIONS, **extra)
+                # Eigen Ollama-opties uit Instellingen gaan voor; het standaardmodel heeft er nooit.
+                options = {**OPTIONS, **self.chat_options.get(self.model, {})}
+                return await ollama.chat(self.node, self.model, messages, think=False, options=options, **extra)
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 404 and self.model != CHAT_MODEL:
                     # Het gekozen model staat (niet meer) op deze node: de standaard in plaats van geen antwoord.
@@ -204,7 +218,7 @@ class _Turn:
         if not self.works:
             return []
         lines = []
-        for w in self.dataset()[:MAX_WORKS]:
+        for w in self.works[:MAX_WORKS]:
             analysis = w["analysis"]
             if analysis is None:
                 analysis = await self._analyse(w)
@@ -219,11 +233,6 @@ class _Turn:
                 {"role": "tool", "tool_name": "analyseer_portfolio", "content": "\n".join(lines)},
                 {"role": "assistant", "content": PORTFOLIO_DONE}]
 
-    def dataset(self):
-        """De werken van de LoRA, of zonder LoRA het hele portfolio."""
-        ids = set(self.lora["dataset_id"].split(",")) if self.lora and self.lora["dataset_id"] else set()
-        return [w for w in self.works if w["id"] in ids] or self.works
-
     async def evidence(self, answer):
         """Bewijs bij een antwoord zonder beelden: de werken die het noemt, of als het er geen noemt en er in dit
         gesprek nog geen werk getoond is, de werken van de LoRA. Gemeten (qwen3-vl:8b-instruct, "Wat komt er steeds
@@ -232,7 +241,7 @@ class _Turn:
         shortcut: titels herkennen met een woordgrens; een titel als "De" zou overal matchen."""
         named = [w["id"] for w in self.works if w["title"].strip() and re.search(r"(?<!\w)" + re.escape(w["title"]) + r"(?!\w)", answer, re.I)]
         shown = any(a["kind"] == "work" for m in self.conv["messages"] for a in m.get("attachments", []))
-        ids = named or ([] if shown else [w["id"] for w in self.dataset()])
+        ids = named or ([] if shown else [w["id"] for w in self.works])
         if not ids:
             return []
         call = {"function": {"name": "toon_beelden", "arguments": {"werk_ids": ids[:MAX_SHOWN]}}}
@@ -246,7 +255,7 @@ class _Turn:
         for a in result["attachments"]:
             try:
                 images.append(_jpeg_b64(self.image_dir / a["image"].rsplit("/", 1)[1]))
-            except OSError:
+            except (OSError, Image.DecompressionBombError):  # bomb: te veel pixels, geen OSError
                 log.warning("beeld %s niet mee naar het model", a["image"])
         return {"images": images} if images else {}
 
@@ -256,7 +265,7 @@ class _Turn:
         path = self.image_dir / work["image"].rsplit("/", 1)[1]
         try:
             colors, image = palette(path), _jpeg_b64(path)
-        except OSError:  # bestand weg of een formaat dat Pillow niet leest
+        except (OSError, Image.DecompressionBombError):  # weg, onleesbaar of te veel pixels
             log.warning("werk %s niet te analyseren", work["id"])
             return {"fout": "beeld niet te lezen"}
         msg = await self.ask([{"role": "user", "content": DESCRIBE, "images": [image]}], format="json")
@@ -341,11 +350,12 @@ async def run(task, node):
     if conv is None:
         raise TaskFailed("Dit gesprek bestaat niet meer.")
     turn = _Turn(task, node, conv)
-    system = SYSTEM + ("" if turn.lora else NO_LORA) + ("" if turn.works else EMPTY_PORTFOLIO)
+    unknown = "" if turn.works else LORA_WORKS_GONE if turn.lora else EMPTY_PORTFOLIO
+    system = (store.system_prompt() or SYSTEM) + ("" if turn.lora else NO_LORA) + unknown
     history = [{"role": "system", "content": system}, *await turn.portfolio(), *map(_for_model, conv["messages"])]
     rejected = bool(conv["messages"]) and conv["messages"][-1]["content"].startswith(REJECT)
     if rejected:
-        history.append({"role": "system", "content": REJECT_HINT})
+        history[-1] = {**history[-1], "content": f"{history[-1]['content']}\n\n[Instructie: {REJECT_HINT}]"}
     new = []
     for _ in range(MAX_ROUNDS):
         reply = await turn.ask(history, tools=TOOLS)

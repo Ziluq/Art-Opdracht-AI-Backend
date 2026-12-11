@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS conversations (
     lora_id BIGINT REFERENCES loras(id) ON DELETE SET NULL, messages JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL
 );
+-- Instellingen voor het hele platform, bv. key 'system_prompt'. Geen rij = de standaard uit de code.
+CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Zelf toegevoegde modellen, voor iedereen. kind 'image': label + settings zoals trainer.IMAGE_MODELS.
+-- kind 'chat': settings = Ollama-opties (het model zelf staat op de node). Geen rij = standaardinstellingen.
+CREATE TABLE IF NOT EXISTS custom_models (
+    kind TEXT NOT NULL, name TEXT NOT NULL, label TEXT NOT NULL, settings JSONB NOT NULL, PRIMARY KEY (kind, name)
+);
 -- Het taalmodel dat de student in Instellingen koos. NULL = de standaard (sparring.CHAT_MODEL).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_model TEXT;
 -- Het beeldmodel uit Instellingen, voor beelden zonder LoRA en nieuwe trainingen. NULL = trainer.BASE_MODEL.
@@ -200,7 +207,7 @@ def services():
 # status: queued -> running -> done | error. Volgorde = id (wie eerst komt, eerst maalt), over alle gebruikers.
 
 SHOW_DONE_MINUTES = 10  # zo lang ziet de gebruiker een klare taak nog in GET /api/tasks
-KEEP_DONE_DAYS = 1  # daarna weg uit de database (het resultaat zelf staat in generations of loras)
+KEEP_DONE_DAYS = 1  # daarna weg uit de database, ook als hij mislukt is (het resultaat zelf staat in generations of loras)
 _POSITION = (
     "SELECT t.*, CASE WHEN t.status = 'queued' THEN (SELECT COUNT(*) FROM tasks o"
     " WHERE o.status = 'queued' AND o.id < t.id) END AS queue_position FROM tasks t"
@@ -264,7 +271,9 @@ def delete_task(user_id, id):
 
 
 def prune_tasks():
-    _run("DELETE FROM tasks WHERE status = 'done' AND finished_at < %s", _now() - timedelta(days=KEEP_DONE_DAYS))
+    """Klare en mislukte taken weg na KEEP_DONE_DAYS. Mislukte ook: die van een verwijderd gesprek ruimt niemand op."""
+    _run("DELETE FROM tasks WHERE status IN ('done', 'error') AND finished_at < %s",
+         _now() - timedelta(days=KEEP_DONE_DAYS))
 
 
 # --- gegenereerde beelden (gemaakt door de sparringpartner, in een gesprek)
@@ -300,6 +309,47 @@ def image_model(user_id):
 
 def set_image_model(user_id, model):
     _run("UPDATE users SET image_model = %s WHERE id = %s", model, user_id)
+
+
+def system_prompt():
+    """De systeemprompt voor iedereen, of None voor de standaard (sparring.SYSTEM)."""
+    rows = _all("SELECT value FROM platform_settings WHERE key = 'system_prompt'")
+    return rows[0]["value"] if rows else None
+
+
+def set_system_prompt(text):
+    """None = terug naar de standaard."""
+    if text is None:
+        _run("DELETE FROM platform_settings WHERE key = 'system_prompt'")
+    else:
+        _run("INSERT INTO platform_settings (key, value) VALUES ('system_prompt', %s)"
+             " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", text)
+
+
+def custom_models(kind):
+    """{naam: {label, settings}} van de zelf toegevoegde modellen van deze soort ('image' of 'chat')."""
+    rows = _all("SELECT name, label, settings FROM custom_models WHERE kind = %s ORDER BY label", kind)
+    return {r["name"]: {"label": r["label"], "settings": r["settings"]} for r in rows}
+
+
+def save_custom_model(kind, name, label, settings):
+    _run("INSERT INTO custom_models (kind, name, label, settings) VALUES (%s, %s, %s, %s) ON CONFLICT (kind, name)"
+         " DO UPDATE SET label = EXCLUDED.label, settings = EXCLUDED.settings", kind, name, label, Jsonb(settings))
+
+
+def delete_custom_model(kind, name, unchoose=True):
+    """Geeft True als er een rij weg is. Wie het model gekozen had, krijgt weer de standaard (ook als het later
+    opnieuw wordt toegevoegd), behalve met unchoose=False (een vast model terugzetten: dat blijft bestaan)."""
+    column = {"image": "image_model", "chat": "chat_model"}[kind]
+    with _db() as conn:
+        if unchoose:
+            conn.execute(f"UPDATE users SET {column} = NULL WHERE {column} = %s", (name,))
+        return conn.execute("DELETE FROM custom_models WHERE kind = %s AND name = %s", (kind, name)).rowcount > 0
+
+
+def loras_on(base_model):
+    """Hoeveel LoRA's (van iedereen) op dit basismodel getraind zijn."""
+    return _all("SELECT count(*) AS n FROM loras WHERE base_model = %s", base_model)[0]["n"]
 
 
 # --- gesprekken met de sparringpartner

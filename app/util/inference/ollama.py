@@ -5,6 +5,7 @@ kunnen (firewall/VPN).
 """
 
 import asyncio
+import difflib
 import json
 import logging
 import re
@@ -12,7 +13,7 @@ import time
 
 import httpx
 
-from app.util.inference.imagegen import HOSTS, NODES
+from app.util.inference.imagegen import HOSTS
 
 log = logging.getLogger(__name__)
 PORT = 11434
@@ -104,6 +105,69 @@ async def library():
     return _library[1]
 
 
+MANIFEST = {"Accept": "application/vnd.docker.distribution.manifest.v2+json"}
+# [hf.co/gebruiker/repo | [namespace/]naam][:tag]; dezelfde vorm als ChatModelIn in app/routes/ai.py
+MODEL_NAME = re.compile(r"(hf\.co/[\w.-]+/[\w.-]+|[\w.-]+(?:/[\w.-]+)?)(?::([\w.-]+))?")
+
+
+async def _manifest(url):
+    """De manifest uit een register (Ollama of Hugging Face): (statuscode, totale grootte in bytes of de fouttekst)."""
+    r = await client.get(url, headers=MANIFEST, follow_redirects=True, timeout=10)
+    if r.status_code != 200:
+        return r.status_code, r.text
+    return 200, sum(layer["size"] for layer in r.json()["layers"])
+
+
+async def lookup(name):
+    """Bestaat dit taalmodel op ollama.com of Hugging Face? Leest alleen de manifest, downloadt niets.
+    Geeft {source, name (zo toevoegen), found, url?, size?, vision?, tools?, versions?, reason?, suggestion?}.
+    vision/tools None = onbekend: Hugging Face zegt het niet, dat blijkt pas na het downloaden (models.add_chat_model).
+    Netwerkfout: httpx.HTTPError."""
+    name = re.sub(r"^(https?://)?(www\.)?(huggingface\.co|hf\.co)/", "hf.co/", name.strip())
+    match = MODEL_NAME.fullmatch(name)
+    repo, tag = match.groups() if match else ("", None)
+    if not match or ".." in name or (repo.startswith("hf.co/") and repo.count("/") != 2):
+        return {"found": False, "reason": "Dit is geen geldige modelnaam."}
+
+    if repo.startswith("hf.co/"):
+        path = repo.removeprefix("hf.co/")
+        found = {"source": "huggingface", "name": f"{repo}:{tag or 'latest'}", "url": f"https://huggingface.co/{path}"}
+        status, size = await _manifest(f"https://hf.co/v2/{path}/manifests/{tag or 'latest'}")
+        if status == 400 and "quantization" in size:  # "The specified tag is not a valid quantization scheme"
+            return found | {"found": False, "reason": f"Versie {tag} bestaat niet in deze repo. Laat de versie weg voor "
+                                                      "de standaard, of kies er een op Hugging Face."}
+        if status == 400:  # "Repository is not GGUF or is not compatible with llama.cpp"
+            return found | {"found": False, "reason": "Dit model is geen GGUF-bestand, dus Ollama kan het niet draaien."}
+        if status in (401, 404):  # een repo die niet bestaat geeft 401
+            return found | {"found": False, "reason": "Niet gevonden op Hugging Face."}
+        if status != 200:
+            raise httpx.HTTPError(f"Hugging Face gaf {status}")
+        return found | {"found": True, "size": size, "vision": None, "tools": None}
+
+    catalog = await library()
+    versions = [n for n in catalog if n.startswith(repo + ":")]
+    path = repo if "/" in repo else f"library/{repo}"
+    registry = f"https://registry.ollama.ai/v2/{path}/manifests/"
+    if not tag and versions:  # "qwen3-vl" zonder maat: laat kiezen in plaats van stilletjes :latest te pakken
+        sizes = await asyncio.gather(*(_manifest(registry + v.split(":", 1)[1]) for v in versions))
+        return {"source": "ollama", "name": repo, "found": True, "url": f"https://ollama.com/{path}",
+                "versions": [{"name": v, "size": size if status == 200 else None} for v, (status, size) in zip(versions, sizes)]}
+
+    found = {"source": "ollama", "name": f"{repo}:{tag or 'latest'}", "url": f"https://ollama.com/{path}"}
+    status, size = await _manifest(registry + (tag or "latest"))
+    if status == 404:
+        close = difflib.get_close_matches(found["name"], catalog, n=1)
+        return found | {"found": False, "reason": "Niet gevonden op Ollama.", "suggestion": close[0] if close else None}
+    if status != 200:
+        raise httpx.HTTPError(f"Ollama gaf {status}")
+    # De manifest zegt het niet betrouwbaar (qwen2.5vl ziet beelden zonder projector-laag): de labels op ollama.com wel.
+    page = await client.get(found["url"], timeout=10)
+    labels = set(re.findall(r"bg-indigo-50[^>]*>\s*(\w+)\s*<", page.text)) if page.status_code == 200 else None
+    return found | {"found": True, "size": size,
+                    "vision": None if labels is None else "vision" in labels,
+                    "tools": None if labels is None else "tools" in labels}
+
+
 async def pull(node, model, progress):
     """Downloadt het model naar de node. progress(0..1) na elke stap. Geeft Ollama's fouttekst of None."""
     async with client.stream("POST", _url(node, "/api/pull"), json={"model": model}, timeout=None) as r:
@@ -143,23 +207,3 @@ async def unload(node):
     for m in models:
         r = await client.post(_url(node, "/api/generate"), json={"model": m, "keep_alive": 0})
         r.raise_for_status()
-
-
-async def pick_node(model):
-    """Eerst een node waar het model al geladen is, dan waar het gedownload is. Nodes die trainen slaan we over."""
-    from app.util.inference import toolkit  # hier, want toolkit importeert deze module
-
-    model = _tag(model)
-
-    async def score(n):
-        if await toolkit.busy(n):
-            raise RuntimeError("traint")
-        if model in map(_tag, await loaded(n)):
-            return 0
-        return 1 if model in map(_tag, await models(n)) else 2
-
-    scores = await asyncio.gather(*(score(n) for n in NODES), return_exceptions=True)
-    alive = [(sc, n) for sc, n in zip(scores, NODES) if not isinstance(sc, BaseException)]
-    if not alive:
-        raise RuntimeError("geen Ollama-node beschikbaar")
-    return min(alive)[1]

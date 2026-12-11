@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Disclosure, isActive } from '../components.jsx'
+import { Disclosure, ImageViewer, isActive } from '../components.jsx'
 import { imageUrl } from '../services/auth.js'
 import {
   cancelTask, createConversation, deleteConversation, getConversation, listConversations, listLoras, retryMessage,
@@ -35,6 +35,7 @@ function Explanation({ meta }) {
 
 // Een tool-bericht: beelden naast elkaar, met uitleg hoe ze tot stand kwamen.
 function ToolResult({ message }) {
+  const [comparing, setComparing] = useState(false)
   const meta = message.meta ?? {}
   if (meta.tool === 'analyseer_portfolio') {
     return (
@@ -48,9 +49,9 @@ function ToolResult({ message }) {
       <ul className="evidence-grid">
         {message.attachments.map((item) => (
           <li key={item.id}>
-            <a href={imageUrl(item.image)} target="_blank" rel="noreferrer">
+            <button type="button" title="Groot naast elkaar bekijken" onClick={() => setComparing(true)}>
               <img src={imageUrl(item.image)} alt={item.label} />
-            </a>
+            </button>
             <span>{item.label}</span>
           </li>
         ))}
@@ -58,6 +59,7 @@ function ToolResult({ message }) {
       <figcaption>
         <Disclosure summary="Hoe kwam dit tot stand?"><Explanation meta={meta} /></Disclosure>
       </figcaption>
+      {comparing && <ImageViewer items={message.attachments} onClose={() => setComparing(false)} />}
     </figure>
   )
 }
@@ -250,10 +252,10 @@ export default function Sparring({ works, loading, tasks, onTasksChange, convId,
   }
 
   return (
-    <section>
+    <section className="sparring">
       <h1 className="sr-only">Sparringpartner</h1>
       <div className="sparring-grid">
-        <nav className="panel conversation-list" aria-label="Gesprekken">
+        <nav className="conversation-list" aria-label="Gesprekken">
           <a className="pill" href="#/sparring" aria-current={!convId ? 'page' : undefined}><span aria-hidden="true">+</span> Nieuw gesprek</a>
           {conversations === null ? <p className="subtitle mt-3">Gesprekken laden…</p>
             : !conversations.length ? <p className="subtitle mt-3">Nog geen gesprekken.</p> : (
@@ -270,7 +272,7 @@ export default function Sparring({ works, loading, tasks, onTasksChange, convId,
           )}
         </nav>
 
-        <section className="panel chat" aria-labelledby="chat-title">
+        <section className="chat" aria-labelledby="chat-title">
           <header className="chat-header">
             <span className="chat-avatar" aria-hidden="true">✳</span>
             <div className="min-w-0 flex-1">

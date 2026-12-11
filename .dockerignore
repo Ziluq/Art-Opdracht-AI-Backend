@@ -6,3 +6,5 @@ __pycache__
 .env
 certs
 data
+FrontEnd
+*.docx
