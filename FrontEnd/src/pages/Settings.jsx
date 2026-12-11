@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { PageHeading, isActive, taskState } from '../components.jsx'
-import { addChatModel, cancelTask, checkChatModel, getSettings, listServers, saveSettings } from '../services/ai.js'
+import {
+  addChatModel, addImageModel, cancelTask, checkChatModel, deleteChatModel, deleteImageModel, getSettings, listServers,
+  saveChatOptions, saveImageModel, saveSettings,
+} from '../services/ai.js'
 import { confirmTwoFactor, deleteAccount, disableTwoFactor, logout, setupTwoFactor } from '../services/auth.js'
 
 // Instellingen: één paneel met secties (titel links, velden rechts; op een telefoon eronder). Geen kaarten in kaarten.
@@ -34,13 +37,13 @@ function InfoDot({ label, text }) {
 }
 
 // Native <dialog>: Esc of klikken naast het venster sluit, behalve terwijl er iets bezig is.
-function Dialog({ title, busy, onClose, children }) {
+function Dialog({ title, busy, onClose, wide, children }) {
   const dialog = useRef(null)
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
   }, [])
   return (
-    <dialog ref={dialog} className="confirm dialog" aria-labelledby="dialog-title"
+    <dialog ref={dialog} className={'confirm dialog' + (wide ? ' wide' : '')} aria-labelledby="dialog-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}
       onClick={(event) => { if (event.target === dialog.current && !busy) onClose() }}>
       <div className="dialog-body">
@@ -62,13 +65,12 @@ function Capability({ ok, yes, no }) {
 
 // Taalmodel toevoegen. Na 400 ms zonder typen zoekt de backend de naam op bij Ollama of Hugging Face (zonder te
 // downloaden); Toevoegen kan pas als het model bestaat en geschikt lijkt. Lukt controleren niet, dan mag het toch.
-// Downloads staan eronder tot ze klaar zijn; een fout blijft staan tot je hem wegklikt. installed: wat er al op de GPU-server staat.
-function AddModel({ tasks, onTasksChange, installed, onChoose }) {
+// installed: wat er al op de GPU-server staat.
+function AddModel({ onTasksChange, installed, onChoose }) {
   const [name, setName] = useState('')
   const [check, setCheck] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const mine = tasks.filter((task) => task.kind === 'chat_model' && (isActive(task) || task.status === 'error'))
   const typed = name.trim()
   const present = installed.find((model) => withTag(model) === withTag(typed))
   // Alleen het antwoord voor wat er nu staat telt: een ouder antwoord hoort bij een andere naam.
@@ -183,27 +185,32 @@ function AddModel({ tasks, onTasksChange, installed, onChoose }) {
         )}
         {error && <p className="notice error" role="alert">{error}</p>}
       </div>
-
-      {mine.length > 0 && (
-        <div className="downloads">
-          {mine.map((task) => task.status === 'error' ? (
-            <div key={task.id} className="notice error" role="alert">
-              <span>{task.error}</span>
-              <button type="button" className="pill" onClick={() => cancelTask(task.id).then(onTasksChange)}>Sluiten</button>
-            </div>
-          ) : (
-            <div key={task.id} className="download">
-              <p className="download-head">
-                <strong>{task.payload.name}</strong>
-                <span>{task.status === 'running' ? 'Downloaden' + (task.progress > 0 ? ' · ' + taskState(task) : '…') : taskState(task)}</span>
-              </p>
-              {/* zonder value toont <progress> een bezig-balk: er is nog geen percentage */}
-              {task.status === 'running' && <progress max="1" value={task.progress > 0 ? task.progress : undefined} aria-label={task.payload.name + ' downloaden'} />}
-            </div>
-          ))}
-        </div>
-      )}
     </form>
+  )
+}
+
+// Taalmodellen die gedownload worden, tot ze klaar zijn; een fout blijft staan tot je hem wegklikt.
+function Downloads({ tasks, onTasksChange }) {
+  const mine = tasks.filter((task) => task.kind === 'chat_model' && (isActive(task) || task.status === 'error'))
+  if (!mine.length) return null
+  return (
+    <div className="downloads">
+      {mine.map((task) => task.status === 'error' ? (
+        <div key={task.id} className="notice error" role="alert">
+          <span>{task.error}</span>
+          <button type="button" className="pill" onClick={() => cancelTask(task.id).then(onTasksChange)}>Sluiten</button>
+        </div>
+      ) : (
+        <div key={task.id} className="download">
+          <p className="download-head">
+            <strong>{task.payload.name}</strong>
+            <span>{task.status === 'running' ? 'Downloaden' + (task.progress > 0 ? ' · ' + taskState(task) : '…') : taskState(task)}</span>
+          </p>
+          {/* zonder value toont <progress> een bezig-balk: er is nog geen percentage */}
+          {task.status === 'running' && <progress max="1" value={task.progress > 0 ? task.progress : undefined} aria-label={task.payload.name + ' downloaden'} />}
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -258,10 +265,318 @@ function SystemPrompt({ settings, onSaved }) {
   )
 }
 
+// --- Modellen kiezen, toevoegen en instellen: één pop-up per soort (taal of beeld)
+
+const NEW = '\u0000nieuw'  // de "toevoegen"-keuze in de lijst; geen echte modelnaam
+
+// Een rij in de pop-up: label boven het veld, optioneel een korte regel eronder.
+function Setting({ id, label, note, children }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {note && <p className="field-note">{note}</p>}
+    </div>
+  )
+}
+
+function NumberInput({ id, value, onChange, ...limits }) {
+  return <input id={id} className="control tabular-nums" type="number" inputMode="decimal" value={value}
+    onChange={(event) => onChange(event.target.value)} {...limits} />
+}
+
+function Check({ id, label, checked, onChange, disabled }) {
+  return (
+    <label className="check" htmlFor={id}>
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      {label}
+    </label>
+  )
+}
+
+// Verwijderen vraagt eerst in de pop-up zelf (geen tweede dialoog erbovenop) en zegt wat er gebeurt.
+function DeleteModel({ consequence, onDelete }) {
+  const [asking, setAsking] = useState(false)
+  const { busy, error, run } = useAction()
+  if (!asking) return <button type="button" className="text-link danger-link" onClick={() => setAsking(true)}>Model verwijderen</button>
+  return (
+    <div className="notice error" role="alert">
+      <span>{consequence}</span>
+      <span className="notice-actions">
+        <button type="button" className="pill" disabled={busy} onClick={() => setAsking(false)}>Model houden</button>
+        <button type="button" className="pill danger" disabled={busy} onClick={() => run(onDelete)}>{busy ? 'Verwijderen…' : 'Verwijderen'}</button>
+      </span>
+      {error && <span className="notice-error">{error}</span>}
+    </div>
+  )
+}
+
+const NEW_IMAGE = {
+  size: '1024x1024', steps: 25, guidance_scale: null, negative_prompt: null,
+  train: { model: { arch: 'sdxl', quantize: false, quantize_te: false }, scheduler: 'ddpm', resolution: [1024],
+    guidance_scale: 6, steps: 1000, lr: 0.0001, rank: 32 },
+}
+
+// Instellingen als tekst in het formulier, zodat een veld leeg mag zijn tijdens het typen.
+function imageForm(model) {
+  const s = model?.settings ?? NEW_IMAGE
+  const [width, height] = s.size.split('x')
+  const { model: m, ...t } = s.train
+  return {
+    id: '', label: model?.label ?? '', width, height, steps: s.steps, guidance_scale: s.guidance_scale ?? '',
+    negative_prompt: s.negative_prompt ?? '', arch: m.arch, quantize: !!m.quantize, quantize_te: !!m.quantize_te,
+    low_vram: !!m.low_vram, qtype: m.qtype ?? '', assistant_lora_path: m.assistant_lora_path ?? '', scheduler: t.scheduler,
+    resolution: t.resolution.join(', '), sample_guidance: t.guidance_scale, train_steps: t.steps, lr: t.lr, rank: t.rank,
+  }
+}
+
+function imageBody(f) {
+  return {
+    label: f.label.trim(), size: `${f.width}x${f.height}`, steps: Number(f.steps),
+    guidance_scale: f.guidance_scale === '' ? null : Number(f.guidance_scale), negative_prompt: f.negative_prompt.trim() || null,
+    train: {
+      model: { arch: f.arch, quantize: f.quantize, quantize_te: f.quantize_te, low_vram: f.low_vram, qtype: f.qtype.trim() || null,
+        assistant_lora_path: f.assistant_lora_path.trim() || null },
+      scheduler: f.scheduler, resolution: f.resolution.split(/[\s,]+/).filter(Boolean).map(Number),
+      guidance_scale: Number(f.sample_guidance), steps: Number(f.train_steps), lr: Number(f.lr), rank: Number(f.rank),
+    },
+  }
+}
+
+// Een beeldmodel bekijken (vast: alleen lezen), aanpassen of toevoegen (model = null).
+function ImageModelForm({ model, archs, onSaved, onDeleted }) {
+  const adding = !model
+  const locked = model?.builtin
+  const [form, setForm] = useState(() => imageForm(model))
+  const [saved, setSaved] = useState(false)
+  const { busy, error, run } = useAction()
+  const set = (key) => (value) => { setForm((old) => ({ ...old, [key]: value })); setSaved(false) }
+  const field = (key) => ({ id: 'image-' + key, value: form[key], onChange: set(key), disabled: locked || busy })
+
+  function submit(event) {
+    event.preventDefault()
+    run(async () => {
+      if (adding) {
+        const id = form.id.trim()
+        onSaved(await addImageModel(id, imageBody(form)), id)
+      } else {
+        onSaved(await saveImageModel(model.id, imageBody(form)), model.id)
+        setSaved(true)
+      }
+    })
+  }
+
+  return (
+    <form className="model-form" onSubmit={submit}>
+      {locked && <p className="notice info">Dit model hoort bij het platform. De instellingen liggen vast.</p>}
+      {adding && (
+        <Setting id="image-id" label="Hugging Face-repo"
+          note={<>Een diffusers-model, bijvoorbeeld <code>stabilityai/sdxl-turbo</code>. <a href="https://huggingface.co/models?library=diffusers&pipeline_tag=text-to-image" target="_blank" rel="noreferrer">Zoek op Hugging Face</a></>}>
+          <input id="image-id" className="control" value={form.id} onChange={(event) => set('id')(event.target.value)} required
+            pattern="[\w.\-]+/[\w.\-]+" maxLength={200} spellCheck="false" autoCapitalize="off" autoComplete="off" placeholder="gebruiker/model" />
+        </Setting>
+      )}
+      <Setting id="image-label" label="Naam in de lijst">
+        <input id="image-label" className="control" value={form.label} onChange={(event) => set('label')(event.target.value)}
+          required maxLength={60} disabled={locked || busy} />
+      </Setting>
+
+      <h3 className="model-form-head">Beelden maken</h3>
+      <div className="model-grid">
+        <Setting id="image-width" label="Breedte (px)"><NumberInput {...field('width')} required min={64} max={2048} step={8} /></Setting>
+        <Setting id="image-height" label="Hoogte (px)"><NumberInput {...field('height')} required min={64} max={2048} step={8} /></Setting>
+        <Setting id="image-steps" label="Stappen"><NumberInput {...field('steps')} required min={1} max={100} step={1} /></Setting>
+        <Setting id="image-guidance_scale" label="Guidance"><NumberInput {...field('guidance_scale')} min={0} max={50} step="any" placeholder="Standaard" /></Setting>
+      </div>
+      <Setting id="image-negative_prompt" label="Negatieve prompt">
+        <input id="image-negative_prompt" className="control" value={form.negative_prompt} onChange={(event) => set('negative_prompt')(event.target.value)}
+          maxLength={4000} disabled={locked || busy} placeholder="Geen" />
+      </Setting>
+
+      <h3 className="model-form-head">LoRA trainen</h3>
+      <div className="model-grid">
+        <Setting id="image-arch" label="Architectuur">
+          <Select {...field('arch')} onChange={(event) => set('arch')(event.target.value)}>
+            {(archs.includes(form.arch) ? archs : [form.arch, ...archs]).map((arch) => <option key={arch} value={arch}>{arch}</option>)}
+          </Select>
+        </Setting>
+        <Setting id="image-scheduler" label="Scheduler">
+          <Select {...field('scheduler')} onChange={(event) => set('scheduler')(event.target.value)}>
+            <option value="ddpm">ddpm</option>
+            <option value="flowmatch">flowmatch</option>
+          </Select>
+        </Setting>
+        <Setting id="image-train_steps" label="Trainingsstappen"><NumberInput {...field('train_steps')} required min={100} max={10000} step={1} /></Setting>
+        <Setting id="image-lr" label="Leersnelheid"><NumberInput {...field('lr')} required min={0.000001} max={0.01} step="any" /></Setting>
+        <Setting id="image-rank" label="Rank"><NumberInput {...field('rank')} required min={1} max={256} step={1} /></Setting>
+        <Setting id="image-sample_guidance" label="Guidance voorbeelden"><NumberInput {...field('sample_guidance')} required min={0} max={50} step="any" /></Setting>
+      </div>
+      <p className="field-note">Architectuur en scheduler moeten bij het model passen, anders mislukt de training.</p>
+      <Setting id="image-resolution" label="Trainingsresoluties (px)" note="Eén tot vier maten, deelbaar door 64, bijvoorbeeld 512, 768.">
+        <input id="image-resolution" className="control" value={form.resolution} onChange={(event) => set('resolution')(event.target.value)}
+          required pattern="\s*\d+(\s*,\s*\d+){0,3}\s*" disabled={locked || busy} />
+      </Setting>
+      <div className="checks">
+        <Check id="image-quantize" label="Model kwantiseren" checked={form.quantize} onChange={set('quantize')} disabled={locked || busy} />
+        <Check id="image-quantize_te" label="Tekstencoder kwantiseren" checked={form.quantize_te} onChange={set('quantize_te')} disabled={locked || busy} />
+        <Check id="image-low_vram" label="Weinig VRAM" checked={form.low_vram} onChange={set('low_vram')} disabled={locked || busy} />
+      </div>
+      <div className="model-grid">
+        <Setting id="image-qtype" label="Kwantisatietype">
+          <input id="image-qtype" className="control" value={form.qtype} onChange={(event) => set('qtype')(event.target.value)}
+            pattern="[a-z0-9_]{1,20}" disabled={locked || busy} placeholder="Standaard" spellCheck="false" />
+        </Setting>
+      </div>
+      <Setting id="image-assistant_lora_path" label="Training-adapter">
+        <input id="image-assistant_lora_path" className="control" value={form.assistant_lora_path} onChange={(event) => set('assistant_lora_path')(event.target.value)}
+          pattern="[\w.\-]+/[\w.\-]+/[\w.\/\-]+\.safetensors" maxLength={300} disabled={locked || busy} placeholder="Geen" spellCheck="false" />
+      </Setting>
+
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {!locked && (
+        <div className="prompt-actions">
+          <p className={'field-status' + (saved ? ' saved' : '')} role="status">{saved ? 'Opgeslagen' : ''}</p>
+          <button className={'pill' + (adding ? ' primary' : '')} disabled={busy}>
+            {adding ? (busy ? 'Toevoegen…' : 'Toevoegen') : (busy ? 'Opslaan…' : 'Wijzigingen opslaan')}
+          </button>
+        </div>
+      )}
+      {!locked && !adding && (
+        <DeleteModel consequence={`${model.label} gaat voor iedereen uit de lijst. Wie het gebruikt, krijgt weer het standaardmodel.`}
+          onDelete={async () => onDeleted(await deleteImageModel(model.id))} />
+      )}
+    </form>
+  )
+}
+
+const CHAT_OPTIONS = [
+  ['temperature', 'Temperature', { min: 0, max: 2, step: 'any' }],
+  ['top_p', 'Top p', { min: 0, max: 1, step: 'any' }],
+  ['top_k', 'Top k', { min: 1, max: 500, step: 1 }],
+  ['repeat_penalty', 'Herhaalstraf', { min: 0.5, max: 2, step: 'any' }],
+  ['num_ctx', 'Context (tokens)', { min: 2048, max: 131072, step: 1 }],
+]
+
+// Ollama-opties van een taalmodel. Leeg = de standaard van het model (context: die van de sparringpartner).
+function ChatModelForm({ name, settings, onSaved, onDeleted }) {
+  const locked = name === settings.default_chat_model
+  const own = locked ? settings.default_chat_options : settings.chat_options[name] ?? {}
+  const [form, setForm] = useState(() => Object.fromEntries(CHAT_OPTIONS.map(([key]) => [key, own[key] ?? ''])))
+  const [saved, setSaved] = useState(false)
+  const { busy, error, run } = useAction()
+
+  function submit(event) {
+    event.preventDefault()
+    const options = Object.fromEntries(Object.entries(form).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]))
+    run(async () => { onSaved(await saveChatOptions(name, options)); setSaved(true) })
+  }
+
+  return (
+    <form className="model-form" onSubmit={submit}>
+      {locked && <p className="notice info">Dit is het standaardmodel. De instellingen liggen vast.</p>}
+      <div className="model-grid">
+        {CHAT_OPTIONS.map(([key, label, limits]) => (
+          <Setting key={key} id={'chat-' + key} label={label}>
+            <NumberInput id={'chat-' + key} value={form[key]} disabled={locked || busy} {...limits}
+              placeholder={key === 'num_ctx' ? String(settings.default_chat_options.num_ctx) : 'Standaard'}
+              onChange={(value) => { setForm((old) => ({ ...old, [key]: value })); setSaved(false) }} />
+          </Setting>
+        ))}
+      </div>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {!locked && (
+        <>
+          <div className="prompt-actions">
+            <p className={'field-status' + (saved ? ' saved' : '')} role="status">{saved ? 'Opgeslagen' : ''}</p>
+            <button className="pill" disabled={busy}>{busy ? 'Opslaan…' : 'Wijzigingen opslaan'}</button>
+          </div>
+          <DeleteModel consequence={`${name} gaat van de GPU-server af, voor iedereen. Wie het gebruikt, krijgt weer ${settings.default_chat_model}.`}
+            onDelete={async () => onDeleted(await deleteChatModel(name))} />
+        </>
+      )}
+    </form>
+  )
+}
+
+// De pop-up: links (op een telefoon boven) de modellen, daaronder of ernaast de instellingen van het gekozen model.
+// "Gebruik dit model" slaat de keuze op; bekijken en aanpassen verandert je keuze niet.
+function ModelPicker({ kind, settings, onSettings, onChosen, tasks, onTasksChange, onClose }) {
+  const chat = kind === 'chat'
+  const field = chat ? 'chat_model' : 'image_model'
+  const fallback = chat ? settings.default_chat_model : settings.default_image_model
+  const models = chat
+    ? [fallback, ...settings.chat_models.filter((name) => name !== fallback)].map((name) => ({ id: name, label: name, builtin: name === fallback }))
+    : settings.image_models
+  const inUse = models.some((model) => model.id === settings[field]) ? settings[field] : fallback
+  const [selected, setSelected] = useState(inUse)
+  const { busy, error, run } = useAction()
+  const current = models.find((model) => model.id === selected)
+  const shown = selected === NEW || current ? selected : inUse  // het bekeken model is verwijderd: terug naar wat in gebruik is
+
+  const use = () => run(async () => {
+    onSettings(await saveSettings({ [field]: selected === fallback ? null : selected }))
+    onChosen(field)
+    onClose()
+  })
+  const deleted = (next) => { onSettings(next); setSelected(null) }  // daarna: wat in gebruik is (of de standaard)
+
+  return (
+    <Dialog title={chat ? 'Taalmodel kiezen' : 'Beeldmodel kiezen'} busy={busy} onClose={onClose} wide>
+      <div className="picker">
+        <fieldset className="model-list">
+          <legend className="sr-only">{chat ? 'Taalmodellen' : 'Beeldmodellen'}</legend>
+          {models.map((model) => (
+            <label key={model.id} className={'model-option' + (shown === model.id ? ' selected' : '')}>
+              <input type="radio" name={'model-' + kind} checked={shown === model.id} onChange={() => setSelected(model.id)} />
+              <span className="model-option-name">{model.label}</span>
+              <span className="model-option-tags">
+                {model.id === inUse && <span className="tag ollama">In gebruik</span>}
+                {model.builtin && <span className="tag" title="De instellingen van dit model liggen vast.">Vast</span>}
+              </span>
+            </label>
+          ))}
+          <label className={'model-option add' + (shown === NEW ? ' selected' : '')}>
+            <input type="radio" name={'model-' + kind} checked={shown === NEW} onChange={() => setSelected(NEW)} />
+            <span className="model-option-name">{chat ? 'Taalmodel toevoegen' : 'Beeldmodel toevoegen'}</span>
+          </label>
+          {chat && !settings.chat_models.length && <p className="field-note">De GPU-server is niet bereikbaar, dus je ziet nu alleen de standaard.</p>}
+        </fieldset>
+
+        <div className="picker-detail">
+          {shown === NEW && chat && (
+            <>
+              <AddModel onTasksChange={onTasksChange} installed={settings.chat_models} onChoose={(name) => setSelected(name)} />
+              <Downloads tasks={tasks} onTasksChange={onTasksChange} />
+            </>
+          )}
+          {shown === NEW && !chat && (
+            <ImageModelForm key={NEW} archs={settings.image_archs} onSaved={(next, id) => { onSettings(next); setSelected(id) }} onDeleted={deleted} />
+          )}
+          {shown !== NEW && chat && (
+            <ChatModelForm key={shown} name={shown} settings={settings} onSaved={onSettings} onDeleted={deleted} />
+          )}
+          {shown !== NEW && !chat && (
+            <ImageModelForm key={shown} model={models.find((model) => model.id === shown)} archs={settings.image_archs}
+              onSaved={(next) => onSettings(next)} onDeleted={deleted} />
+          )}
+        </div>
+      </div>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <div className="confirm-actions picker-actions">
+        <button type="button" className="pill" disabled={busy} onClick={onClose}>Sluiten</button>
+        {shown !== NEW && shown !== inUse && (
+          <button type="button" className="pill primary" disabled={busy} onClick={use}>{busy ? 'Opslaan…' : 'Gebruik dit model'}</button>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
 function Models({ tasks, onTasksChange }) {
   const [settings, setSettings] = useState(null)
   const [saving, setSaving] = useState(null)  // { field, text }: "Opslaan…" of "Opgeslagen" onder het veld dat je koos
   const [error, setError] = useState('')
+  const [picker, setPicker] = useState(null)  // 'chat' of 'image': die pop-up staat open
   // Klaar met toevoegen: de lijsten opnieuw ophalen, dan staat het nieuwe model erin.
   const added = tasks.filter((task) => task.kind === 'chat_model' && task.status === 'done').length
 
@@ -295,8 +610,8 @@ function Models({ tasks, onTasksChange }) {
   )
   const fallback = settings.default_chat_model
   const imageFallback = settings.image_models.find((model) => model.id === settings.default_image_model)
-  // Een oude keuze buiten de vaste lijst telt als de standaard (zo doet de backend het ook).
-  const imageChoice = settings.image_models.some((model) => model.id === settings.image_model) ? settings.image_model : ''
+  // Een keuze die niet meer bestaat telt als de standaard (zo doet de backend het ook).
+  const imageChoice = settings.image_models.find((model) => model.id === settings.image_model)
   // Het gekozen model kan van de GPU-server verdwenen zijn: toon het dan toch, de sparringpartner valt terug op de standaard.
   const missing = settings.chat_model && !settings.chat_models.includes(settings.chat_model)
   return (
@@ -304,32 +619,33 @@ function Models({ tasks, onTasksChange }) {
       <Section id="settings-partner" title="Sparringpartner">
         <div className="field">
           <div className="field-head">
-            <label htmlFor="chat-model">Taalmodel</label>
+            <span className="field-label">Taalmodel</span>
             {settings.chat_model && <button type="button" className="text-link" disabled={busy} onClick={() => choose('chat_model', null)}>Standaard gebruiken</button>}
           </div>
-          <Select id="chat-model" value={settings.chat_model ?? ''} onChange={(event) => choose('chat_model', event.target.value || null)} disabled={busy}>
-            <option value="">{fallback} (standaard)</option>
-            {settings.chat_models.filter((name) => name !== fallback).map((name) => <option key={name} value={name}>{name}</option>)}
-            {missing && <option value={settings.chat_model}>{settings.chat_model} (niet meer beschikbaar)</option>}
-          </Select>
+          <div className="model-current">
+            <span className="model-current-name">{settings.chat_model ?? fallback}{!settings.chat_model && <small> (standaard)</small>}</span>
+            <button type="button" className="pill" disabled={busy} onClick={() => setPicker('chat')}
+              title="Kies, bekijk of voeg een taalmodel toe, en stel het in.">Taalmodel kiezen</button>
+          </div>
           {status('chat_model')}
         </div>
         {missing && <p className="notice error" role="alert">Dit model staat niet meer op de GPU-server. Je sparringpartner gebruikt nu {fallback}.</p>}
-        {!settings.chat_models.length && <p className="field-note">De GPU-server is niet bereikbaar, dus je kunt nu alleen de standaard kiezen.</p>}
+        <Downloads tasks={tasks} onTasksChange={onTasksChange} />
 
         <div className="field">
           <div className="field-head">
             <span className="field-label-group">
-              <label htmlFor="image-model">Beeldmodel</label>
+              <span className="field-label">Beeldmodel</span>
               <InfoDot label="Wanneer telt het beeldmodel?"
                 text="Voor beelden zonder LoRA en voor nieuwe LoRA's. Een LoRA maakt altijd beelden met het model waarop hij getraind is." />
             </span>
             {imageChoice && <button type="button" className="text-link" disabled={busy} onClick={() => choose('image_model', null)}>Standaard gebruiken</button>}
           </div>
-          <Select id="image-model" value={imageChoice} onChange={(event) => choose('image_model', event.target.value || null)} disabled={busy}>
-            <option value="">{imageFallback.label} (standaard)</option>
-            {settings.image_models.filter((model) => model !== imageFallback).map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-          </Select>
+          <div className="model-current">
+            <span className="model-current-name">{(imageChoice ?? imageFallback).label}{!imageChoice && <small> (standaard)</small>}</span>
+            <button type="button" className="pill" disabled={busy} onClick={() => setPicker('image')}
+              title="Kies, bekijk of voeg een beeldmodel toe, en stel het in.">Beeldmodel kiezen</button>
+          </div>
           {status('image_model')}
         </div>
         {error && <p className="notice error" role="alert">{error}</p>}
@@ -339,9 +655,10 @@ function Models({ tasks, onTasksChange }) {
         <SystemPrompt settings={settings} onSaved={setSettings} />
       </Section>
 
-      <Section id="settings-add-model" title="Taalmodel toevoegen">
-        <AddModel tasks={tasks} onTasksChange={onTasksChange} installed={settings.chat_models} onChoose={(name) => choose('chat_model', name)} />
-      </Section>
+      {picker && (
+        <ModelPicker kind={picker} settings={settings} onSettings={setSettings} tasks={tasks} onTasksChange={onTasksChange}
+          onChosen={(field) => setSaving({ field, text: 'Opgeslagen' })} onClose={() => setPicker(null)} />
+      )}
     </>
   )
 }

@@ -29,6 +29,22 @@ export const saveSettings = (changes) =>
 export const addChatModel = (name) =>
   request('/api/settings/chat-models', send('POST', { name }), 'Toevoegen is mislukt. Probeer het opnieuw.')
 // Bestaat dit model op Ollama of Hugging Face, en ziet het beelden en gebruikt het tools? Downloadt niets.
+// Eigen Ollama-opties voor een taalmodel (niet voor de standaard), en een taalmodel van de GPU-server halen.
+// Een naam kan / bevatten (hf.co/gebruiker/repo): elk deel apart coderen, de backend leest het hele pad.
+const modelPath = (name) => name.split('/').map(encodeURIComponent).join('/')
+const chatModelUrl = (name) => '/api/settings/chat-models/' + modelPath(name)
+export const saveChatOptions = (name, options) =>
+  request(chatModelUrl(name) + '/options', send('PUT', options), 'Opslaan is mislukt. Probeer het opnieuw.')
+export const deleteChatModel = (name) =>
+  request(chatModelUrl(name), { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')
+// Beeldmodellen: een Hugging Face-repo met instellingen voor beelden maken en LoRA's trainen. Geven de nieuwe instellingen terug.
+const imageModelUrl = (id) => '/api/settings/image-models/' + modelPath(id)
+export const addImageModel = (id, settings) =>
+  request('/api/settings/image-models', send('POST', { id, ...settings }), 'Toevoegen is mislukt. Probeer het opnieuw.')
+export const saveImageModel = (id, settings) =>
+  request(imageModelUrl(id), send('PUT', settings), 'Opslaan is mislukt. Probeer het opnieuw.')
+export const deleteImageModel = (id) =>
+  request(imageModelUrl(id), { method: 'DELETE' }, 'Verwijderen is mislukt. Probeer het opnieuw.')
 export const checkChatModel = (name, signal) =>
   request('/api/settings/chat-models/check?name=' + encodeURIComponent(name), { signal }, 'Controleren lukt nu niet. Toevoegen kan wel.')
 // De GPU-servers: welke services aan staan, wat er loopt en welke modellen erop staan.

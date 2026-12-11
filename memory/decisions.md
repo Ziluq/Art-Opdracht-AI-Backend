@@ -9,11 +9,12 @@
 - **Modellen (2026-11-30)**: `.env` zet de standaardmodellen: `CHAT_MODEL` (Ollama) en `IMAGE_MODEL` (HF). Het
   beeldmodel is ook het trainmodel (LoRA = aanpassing op één model, V16): `trainer.IMAGE_MODELS[IMAGE_MODEL]` geeft de
   ai-toolkit-instellingen. Oude LoRA's genereren op hun eigen `base_model`. `IMAGE_SIZE`/`IMAGE_STEPS` horen bij het
-  model. V20 (wens gebruiker, 2026-12-01): beeldmodellen zijn een vaste lijst in `trainer.IMAGE_MODELS` (SD 1.5 en
-  Qwen-Image 2.1) met maat, stappen en LoRA-instellingen; niet meer zelf toevoegen. Taalmodellen voegt elke student
-  toe (zoeklijst alleen uit Ollama, niet Hugging Face: daar weet je pas na downloaden of tools werken). Elke student
-  kiest zijn eigen taal- en beeldmodel. Iedereen ziet het GPU-serveroverzicht (geen admin-rol). Nog open: verwijderen,
-  wie mag toevoegen.
+  model. V36 (wens gebruiker, 2026-12-11, vervangt V20): vaste beeldmodellen in `trainer.IMAGE_MODELS` (niet aan te
+  passen) + zelf toegevoegde in tabel `custom_models` (HF diffusers-repo, alle parameters voor genereren en LoRA
+  trainen). Vast taalmodel = alleen `CHAT_MODEL`; andere taalmodellen krijgen eigen Ollama-opties. Iedereen ziet en
+  bewerkt toegevoegde modellen (geen eigenaar, net als de systeemprompt). Verwijderen mag: beeldmodel niet zolang er
+  LoRA's op staan; taalmodel gaat ook van de nodes. Elke student kiest zijn eigen taal- en beeldmodel (pop-up in
+  Instellingen). Iedereen ziet het GPU-serveroverzicht (geen admin-rol).
 - **UI-regels frontend (2026-11-30)**: radius via `--radius-sm` 4 (beelden in een kaart), `--radius` 8 (knoppen,
   velden), `--radius-lg` 12 (`.panel`, kaarten, dialoog). Alles wat je aantikt is minstens 44px hoog. Hover-stijlen
   alleen binnen `@media (hover: hover)` in `styles.css`. Eén `.pill.primary` per scherm. Geen ✦ of rode

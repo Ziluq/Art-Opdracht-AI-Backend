@@ -1,8 +1,8 @@
 """Een taalmodel toevoegen vanuit Instellingen, als taak in de wachtrij (app.util.scheduler).
 
 Elke student mag een taalmodel toevoegen; daarna staat het voor iedereen in de lijst. De lijst zelf is wat er op
-de nodes staat (ollama.chat_models), dus er is geen eigen tabel. Beeldmodellen zijn een vaste lijst
-(trainer.IMAGE_MODELS): die hebben per model eigen instellingen nodig om LoRA's te trainen.
+de nodes staat (ollama.chat_models). Eigen Ollama-opties per model staan in store.custom_models("chat").
+Beeldmodellen toevoegen is alleen een databaserij (routes/ai.py, trainer.image_models): de beeldserver downloadt zelf.
 """
 
 from app.util import store

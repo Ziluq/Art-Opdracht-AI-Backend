@@ -33,8 +33,9 @@ class Fake:
     """Het model geeft achter elkaar deze antwoorden; elke chat-aanroep wordt bewaard."""
 
     def __init__(self, replies, lora=LORA, chat_model=None, messages=None, works=WORKS, image_model=None,
-                 system_prompt=None):
+                 system_prompt=None, custom=None):
         self.system_prompt = system_prompt
+        self.custom = custom or {}  # store.custom_models per kind: {"image": {...}, "chat": {...}}
         self.replies, self.chats, self.saved = list(replies), [], []
         self.conv = {"id": "c" * 32, "lora_id": lora and lora["id"],
                      "messages": messages or [{"role": "user", "content": "Wat zie je?"}]}
@@ -62,6 +63,7 @@ class Fake:
             patch.object(sparring.store, "chat_model", return_value=self.chat_model),
             patch.object(sparring.store, "image_model", return_value=self.image_model),
             patch.object(sparring.store, "system_prompt", return_value=self.system_prompt),
+            patch.object(sparring.store, "custom_models", side_effect=lambda kind: self.custom.get(kind, {})),
             patch.object(sparring.store, "add_generation"),
             patch.object(sparring.store, "set_work_analysis"),
             patch.object(sparring.store, "add_messages", side_effect=lambda u, c, new: self.saved.extend(new)),
@@ -140,7 +142,29 @@ class SparringTest(unittest.TestCase):
                         image_model=choice)
             fake.run()
             self.assertEqual(fake.generate.await_args.kwargs.get("guidance_scale"), guidance)
-        self.assertEqual(trainer.generate_params("Tongyi-MAI/Z-Image-Turbo")["steps"], 9)
+        with patch.object(trainer.store, "custom_models", return_value={}):  # geen database nodig
+            self.assertEqual(trainer.generate_params("Tongyi-MAI/Z-Image-Turbo")["steps"], 9)
+
+    def test_eigen_beeldmodel_met_zijn_eigen_instellingen(self):
+        settings = {"size": "768x512", "steps": 12, "guidance_scale": 2.5, "negative_prompt": "blurry",
+                    "train": {"model": {"name_or_path": "eigen/sdxl", "arch": "sdxl"}, "scheduler": "ddpm",
+                              "resolution": [512], "guidance_scale": 6.0}}
+        fake = Fake([tools(call("genereer_beelden", prompt="a sea", sterktes=[0])), answer()], lora=None,
+                    image_model="eigen/sdxl", custom={"image": {"eigen/sdxl": {"label": "Eigen", "settings": settings}}})
+        fake.run()
+        self.assertEqual(fake.generate.await_args.args[1], "eigen/sdxl")
+        kw = fake.generate.await_args.kwargs
+        self.assertEqual((kw["size"], kw["steps"], kw["guidance_scale"], kw["negative_prompt"]),
+                         ("768x512", 12, 2.5, "blurry"))
+
+    def test_eigen_ollama_opties_alleen_voor_dat_taalmodel(self):
+        custom = {"chat": {"eigen:8b": {"label": "eigen:8b", "settings": {"temperature": 0.2, "num_ctx": 8192}}}}
+        fake = Fake([answer()], chat_model="eigen:8b", custom=custom)
+        fake.run()
+        self.assertEqual(fake.chats[0]["options"], {"num_ctx": 8192, "temperature": 0.2})
+        fake = Fake([answer()], chat_model=None, custom=custom)  # het standaardmodel: zoals altijd
+        fake.run()
+        self.assertEqual(fake.chats[0]["options"], sparring.OPTIONS)
 
     def test_het_taalmodel_van_de_student(self):
         fake = Fake([answer()], chat_model="klein:1b")

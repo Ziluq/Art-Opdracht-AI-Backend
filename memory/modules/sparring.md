@@ -100,3 +100,13 @@ _Last updated: 2026-12-02, Z-Image Turbo (V24)._
 - V30 frontend: klik op een beeld in een `ToolResult` opent `ImageViewer` uit components.jsx (V31; alle beelden van dat bericht groot naast elkaar).
 - Stijlconversie (foto in jouw stijl) kan nog niet: de beeldserver (Art-Opdracht-AI-Inference) heeft bewust geen
   image-to-image (zie diens memory/decisions.md). Gebruiker koos 2026-12-08: overslaan.
+- V36 eigen modellen: `trainer.image_models()` = `store.custom_models("image")` + `IMAGE_MODELS` (vast wint), elk met
+  `builtin`. `train` is overal een dict (`model`, `scheduler`, `resolution`, `guidance_scale`, optioneel
+  `steps`/`lr`/`rank`, anders `TRAIN_DEFAULTS`) en gaat als `**kwargs` naar `toolkit.train`. `model.name_or_path` is
+  altijd de repo-id (route zet hem). `ARCHS` = beeld-archs uit ai-toolkit `extensions_built_in/diffusion_models/ui.tsx`
+  (group "image") + `sd1`; bij een nieuwe ai-toolkit-versie bijwerken. Toevoegen checkt `huggingface.co/api/models/<id>`
+  (401 = bestaat niet, `library_name`/tags `diffusers`). `_Turn.ask` mergt `store.custom_models("chat")[model]` over
+  `OPTIONS`; na de 404-terugval naar `CHAT_MODEL` gelden die opties niet meer. Test: `tests/test_model_settings.py`.
+- Route-paden met een modelnaam gebruiken `{x:path}` (namen bevatten `/` en `:`); de frontend codeert elk deel apart.
+- `GET /api/settings` duurt tot ~10 s als een node niet antwoordt (`_chat_models`), ook na elke PUT/DELETE die de
+  instellingen teruggeeft.

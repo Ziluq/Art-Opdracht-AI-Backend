@@ -2,6 +2,24 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V36 - 2026-12-11
+- Taal- en beeldmodellen toevoegen en instellen in één pop-up (wens gebruiker; draait V20 "vaste lijst" terug).
+  Backend: tabel `custom_models` (kind `image`|`chat`, voor iedereen) in `app/util/store.py` met
+  `custom_models`, `save_custom_model`, `delete_custom_model` (zet `users.image_model/chat_model` terug op NULL) en
+  `loras_on`. `app/util/trainer.py`: `image_models()` = eigen + vaste (`IMAGE_MODELS`, `train` nu een dict),
+  `TRAIN_DEFAULTS`, `ARCHS` (beeld-archs van ai-toolkit beb9482); `generate_params` stuurt ook `negative_prompt`.
+  `toolkit.train`/`_job_config` kregen `lr` en `rank`. `sparring._Turn.ask` voegt eigen Ollama-opties per model toe.
+- Routes (`app/routes/ai.py`): `POST/PUT/DELETE /api/settings/image-models[/<id>]` (HF-check, 403 vast, 409 bij
+  LoRA's), `PUT /api/settings/chat-models/<naam>/options`, `DELETE /api/settings/chat-models/<naam>` (ollama delete
+  op alle nodes, 403 op `CHAT_MODEL`). `GET /api/settings` geeft nu ook `chat_options`, `default_chat_options`,
+  `image_archs` en per beeldmodel `builtin` + `settings`.
+- Frontend: `Settings.jsx` `ModelPicker` (native `<dialog>` via `Dialog wide`) met `ImageModelForm`,
+  `ChatModelForm`, `DeleteModel` (bevestigen in de pop-up zelf); de losse sectie "Taalmodel toevoegen" is weg
+  (`AddModel` staat in de pop-up, `Downloads` apart). `services/ai.js`: `addImageModel`, `saveImageModel`,
+  `deleteImageModel`, `saveChatOptions`, `deleteChatModel`. CSS: `.picker`, `.model-option`, `.model-grid`,
+  `.check`, `.model-current`; witte tekst op `.pill.danger` in een `.notice`.
+- Check: `python -m unittest tests.test_model_settings tests.test_sparring tests.test_conversations`
+
 ## V35 - 2026-12-08
 - Backend draait nu op poort 8080 i.p.v. 8000, zodat de inference-server (8000) op dezelfde machine kan
   zonder `INFERENCE_PORT` te wijzigen. Aangepast: `Dockerfile` (uvicorn `--port 8080`), `docker-compose.yml`

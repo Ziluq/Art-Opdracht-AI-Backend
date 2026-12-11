@@ -49,9 +49,10 @@ chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één w
 
 - **Trainen** (`app/util/trainer.py`): de gekozen werken gaan met een caption (triggerwoord, titel, beschrijving,
   tags) als dataset naar ai-toolkit. De node blijft bezet tot de LoRA in `LORA_DIR` staat en in `loras`.
-  Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`. De beeldmodellen zijn een
-  vaste lijst in `trainer.IMAGE_MODELS` (nu SD 1.5, Qwen-Image-2.1 en Z-Image Turbo): per model de beeldmaat, stappen (en guidance) om te
-  genereren en de ai-toolkit-instellingen om te trainen (1000 stappen). Een nieuw beeldmodel = daar een regel erbij.
+  Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`. Vaste beeldmodellen staan
+  in `trainer.IMAGE_MODELS` (SD 1.5, Qwen-Image-2.1 en Z-Image Turbo, niet aan te passen); studenten voegen er zelf
+  bij (tabel `custom_models`, zie Modelinstellingen). Per model: beeldmaat, stappen, guidance en negatieve prompt om
+  te genereren, en de ai-toolkit-instellingen om te trainen (arch, scheduler, resoluties, steps, lr, rank).
 - **Sparringpartner** (`app/util/sparring.py`): een `chat`-taak beantwoordt de laatste vraag in een gesprek.
   Het taalmodel (`CHAT_MODEL`, standaard `qwen3-vl:8b`: ziet beelden en roept tools aan) krijgt drie tools:
   `analyseer_portfolio` (kleurpalet met Pillow + beeldbeschrijving per werk, één keer bewaard in `works.analysis`),
@@ -62,9 +63,15 @@ chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één w
 - **Modelkeuze** (`GET/PUT /api/settings`, kolom `users.chat_model`): de student kiest in Instellingen uit de
   Ollama-modellen op de nodes die `tools` én `vision` kunnen. Leeg = `CHAT_MODEL`. Staat het gekozen model niet
   (meer) op de node, dan antwoordt `CHAT_MODEL`.
-  Beeldmodel (kolom `users.image_model`): kiezen uit `trainer.IMAGE_MODELS`; een oude keuze buiten die lijst telt
-  als `IMAGE_MODEL`. Geldt voor beelden zonder LoRA en nieuwe trainingen; een LoRA maakt beelden op zijn eigen
+  Beeldmodel (kolom `users.image_model`): kiezen uit `trainer.image_models()` (vast + zelf toegevoegd); een keuze
+  die niet meer bestaat telt als `IMAGE_MODEL`. Geldt voor beelden zonder LoRA en nieuwe trainingen; een LoRA maakt beelden op zijn eigen
   basismodel.
+- **Modelinstellingen** (Instellingen, pop-up "Taalmodel/Beeldmodel kiezen"; tabel `custom_models`, voor iedereen
+  te zien en te bewerken): `POST /api/settings/image-models` voegt een Hugging Face diffusers-repo toe (gecheckt via
+  `huggingface.co/api/models/<id>`), `PUT`/`DELETE /api/settings/image-models/<id>` bewerken of verwijderen (niet
+  de vaste, niet als er LoRA's op staan). `PUT /api/settings/chat-models/<naam>/options` zet Ollama-opties
+  (temperature, top_p, top_k, repeat_penalty, num_ctx), `DELETE /api/settings/chat-models/<naam>` haalt het model
+  van de nodes. `CHAT_MODEL` ligt vast. Wie een verwijderd model gekozen had, krijgt weer de standaard.
 - **Taalmodel toevoegen** (`POST /api/settings/chat-models`, `app/util/models.py`): elke student kan het, daarna
   staat het voor iedereen in de lijst. Een taak `chat_model` in de wachtrij doet `ollama pull` op de node (en
   verwijdert het weer als het geen `tools` + `vision` kan). Zoeken kan in `GET /api/settings/chat-catalog`: de
@@ -295,12 +302,3 @@ Voor toegang buiten localhost is HTTPS nodig. De implementatie volgt de
 [PyOTP-richtlijnen](https://pyauth.github.io/pyotp/) voor geheime sleutels,
 eenmalig gebruik en het beperken van inlogpogingen.
 
-## Code opmaken en controleren
-
-Installeer eerst `requirements-dev.txt`. De formatter en linter gebruiken
-`pyproject.toml` voor consistente opmaak en Python 3.10-compatibiliteit.
-
-```bash
-python -m ruff format app main.py tests
-python -m ruff check app main.py tests
-```

@@ -182,6 +182,7 @@ class _Turn:
             ids = set((self.lora["dataset_id"] or "").split(","))
             self.works = [w for w in self.works if w["id"] in ids]
         self.model = store.chat_model(self.user_id) or CHAT_MODEL  # gekozen in Instellingen
+        self.chat_options = {name: m["settings"] for name, m in store.custom_models("chat").items()}
         self.image_model = trainer.chosen_model(self.user_id)
         self.on_gpu = None
         self.done = set()  # tool-aanroepen in deze beurt: het model herhaalt zich soms
@@ -195,7 +196,9 @@ class _Turn:
         await self.gpu("llm")
         for attempt in (1, 2):
             try:
-                return await ollama.chat(self.node, self.model, messages, think=False, options=OPTIONS, **extra)
+                # Eigen Ollama-opties uit Instellingen gaan voor; het standaardmodel heeft er nooit.
+                options = {**OPTIONS, **self.chat_options.get(self.model, {})}
+                return await ollama.chat(self.node, self.model, messages, think=False, options=options, **extra)
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 404 and self.model != CHAT_MODEL:
                     # Het gekozen model staat (niet meer) op deze node: de standaard in plaats van geen antwoord.

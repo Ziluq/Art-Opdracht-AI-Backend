@@ -65,9 +65,14 @@ class ConversationsTest(unittest.TestCase):
 
                 # Modelkeuze: standaard, kiezen, alleen geschikte modellen, per account, terug naar standaard.
                 start = client.get("/api/settings", headers=a).json()
+                fixed = [{"id": m["id"], "label": m["label"]} for m in start.pop("image_models") if m["builtin"]]
+                self.assertEqual(fixed, IMAGES)
+                for key in ("chat_options", "image_archs"):  # getest in tests.test_model_settings
+                    start.pop(key)
                 self.assertEqual(start, {"chat_model": None, "default_chat_model": sparring.CHAT_MODEL,
                                          "chat_models": MODELS, "image_model": None,
-                                         "default_image_model": trainer.BASE_MODEL, "image_models": IMAGES,
+                                         "default_chat_options": sparring.OPTIONS,
+                                         "default_image_model": trainer.BASE_MODEL,
                                          "system_prompt": None, "default_system_prompt": sparring.SYSTEM})
                 saved = client.put("/api/settings", headers=a, json={"chat_model": "qwen3-vl:2b-instruct"})
                 self.assertEqual(saved.json()["chat_model"], "qwen3-vl:2b-instruct")
@@ -112,8 +117,8 @@ class ConversationsTest(unittest.TestCase):
                 self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "qwen3-vl:2b"}).status_code, 409)
                 self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "x; rm -rf /"}).status_code, 422)
                 self.assertEqual(client.post("/api/settings/chat-models", headers=a, json={"name": "evil.host/a/b:1"}).status_code, 422)
-                # Beeldmodellen toevoegen bestaat niet meer: die lijst staat vast in de code.
-                self.assertIn(client.post("/api/settings/image-models", headers=a, json={"name": "nog/een-model"}).status_code, (404, 405))
+                # Beeldmodel toevoegen zonder de verplichte velden: geweigerd (de rest in tests.test_model_settings).
+                self.assertEqual(client.post("/api/settings/image-models", headers=a, json={"name": "nog/een-model"}).status_code, 422)
                 self.assertEqual(client.get("/api/settings").status_code, 401)
 
                 # Servers: status van de laatste check, de lopende taak, en modellen alleen van wat aan stond.

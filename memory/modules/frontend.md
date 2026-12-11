@@ -12,8 +12,11 @@
 - `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md). Vult het scherm (V32): `App` zet `.app-shell.fill`
   (100dvh) en `.main-sparring` op die route, zonder breadcrumb; gesprekken = zijbalk links, chat in de rest. Op een
   telefoon (<= 760px) zet `.app-shell.fill { height: auto }` het weer terug naar gestapeld met scrollende pagina.
-- `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` (taal- en beeldmodel
-  kiezen, `AddModel` controleert de naam tijdens typen via `/api/settings/chat-models/check`), `Servers`,
+- `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` toont het huidige taal-
+  en beeldmodel + knop die `ModelPicker` opent (V36: `Dialog wide`, lijst met radio's links, instellingen rechts;
+  `ImageModelForm`/`ChatModelForm`, vast = disabled; "Gebruik dit model" slaat de keuze pas op; verwijderen bevestigt
+  in de pop-up zelf via `DeleteModel`, geen tweede dialoog). `AddModel` (taal, controleert de naam tijdens typen via
+  `/api/settings/chat-models/check`) staat in de pop-up; `Downloads` staat ook in de sectie. `Servers`,
   `SystemPrompt` (V29, systeemprompt voor het hele platform, reset met bevestiging), `AccountSettings` (uitloggen, 2FA aan/uit, account verwijderen) met eigen `Dialog` (native `<dialog>`, padding op
   `.dialog-body` zodat alleen een klik naast het venster sluit).
 - 2FA-routes geven 401 op een fout wachtwoord: roep ze aan met `keepSession: true` (`request()` in portfolio.js),
@@ -46,3 +49,5 @@
 - Avatar (`.profile-dot`) toont de eerste letter van `account.username`.
 
 _Last updated: 2026-11-30, na de chat-sparringpagina (V9)._
+- Testen in Chrome (2026-12-11): Browser 1 kon localhost niet openen, Browser 2 wel (keuze gebruiker). Het venster laat zich niet
+  verkleinen: telefoonweergave testen met een same-origin `<iframe>` van 390px op de pagina.

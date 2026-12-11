@@ -52,7 +52,7 @@ async def create_dataset(node, name, files):
     return name
 
 
-def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps):
+def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps, lr, rank):
     return {
         "job": "extension",
         "config": {
@@ -64,7 +64,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
                     "sqlite_db_path": "./aitk_db.db",
                     "device": "cuda",
                     "trigger_word": trigger_word,
-                    "network": {"type": "lora", "linear": 32, "linear_alpha": 32},
+                    "network": {"type": "lora", "linear": rank, "linear_alpha": rank},
                     "save": {
                         "dtype": "bf16",
                         "save_every": 250,
@@ -90,7 +90,7 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
                         "gradient_checkpointing": True,
                         "noise_scheduler": scheduler,
                         "optimizer": "adamw8bit",
-                        "lr": 1e-4,
+                        "lr": lr,
                         "dtype": "bf16",
                     },
                     "logging": {"log_every": 1, "use_ui_logger": True},
@@ -113,7 +113,8 @@ def _job_config(name, dataset, trigger_word, model, scheduler, resolution, guida
     }
 
 
-async def train(node, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000):
+async def train(node, name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps=2000, lr=1e-4,
+                rank=32):
     """Start een LoRA-training en geeft het job-id. `name` moet uniek zijn op de node (anders 409).
     De scheduler bewaart job_id in de taak (store.tasks), zodat hij de training na een herstart terugvindt.
 
@@ -123,8 +124,9 @@ async def train(node, name, dataset, trigger_word, model, scheduler, resolution,
       scheduler: noise scheduler en sampler, bv. "ddpm" of "flowmatch"
       resolution: trainingsresoluties, bv. [512] of [512, 768, 1024]; de eerste is ook de samplegrootte
       guidance_scale: voor de tussentijdse samples
+      lr, rank: leersnelheid en LoRA-rank (linear = linear_alpha)
     """
-    config = _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps)
+    config = _job_config(name, dataset, trigger_word, model, scheduler, resolution, guidance_scale, steps, lr, rank)
     job = await _post(node, "/api/jobs", json={"name": name, "gpu_ids": GPU, "job_config": config})
     await _get(node, f"/api/jobs/{job['id']}/start")
     await imagegen.unload(node)  # wacht ook op beeldtaken die al in de wachtrij stonden
