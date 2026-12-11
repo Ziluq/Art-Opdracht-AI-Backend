@@ -43,6 +43,10 @@ Een student kan in Instellingen een ander taal- of beeldmodel kiezen; deze twee 
 
 ### Op een andere machine, zonder broncode
 
+Handleiding voor de docent (Windows, NVIDIA, Docker Desktop, met screenshots):
+`docs/Handleiding ArtLab - Docker Desktop.pdf` (bron: `docs/handleiding/handleiding.html`).
+
+
 Bouw en push de images hier met `docker login` en `push.bat` (`jsimons/art-ai-backend` en
 `jsimons/art-ai-frontend`). Zet op de andere machine alleen `docker-compose.yml` en een ingevulde `.env` in een
 map, dan:

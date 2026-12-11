@@ -2,6 +2,15 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V40 - 2026-12-11
+- Nieuw: `docs/Handleiding ArtLab - Docker Desktop.pdf` (9 blz.), voor de docent: map `Ai-ArtLab\Inference`
+  (`compose.nvidia.yaml`) en `Ai-ArtLab\Website` (`docker-compose.yml`) met `.env`, starten via `cmd` in de
+  adresbalk, dagelijks gebruik in Docker Desktop, updaten met `docker compose pull` + `up -d`. Bron:
+  `docs/handleiding/handleiding.html` + `img/` (echte screenshots). Link in `README.md`.
+- Getest met een nagemaakte map op een AMD-pc (stack `compose.amd.yaml` als project `inference`): backend in
+  Docker bereikt beeldserver + Ollama via `host.docker.internal`; `.env` wijzigen + `up -d` geeft `Recreated`.
+- Check: `/api/servers` toont `host.docker.internal` met `imagegen: true, ollama: true`.
+
 ## V39 - 2026-12-11
 - `README.md` nagelopen tegen de code en herschreven, helemaal in het Nederlands. Fouten eruit:
   `GET /api/settings/chat-catalog` bestaat niet meer (nu `GET /api/settings/chat-models/check?name=`), VS Code

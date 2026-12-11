@@ -24,3 +24,8 @@
   (de bestanden haalt de route weg via de URL's die `delete_conversation` teruggeeft).
 
 _Last updated: 2026-11-25, conversations erbij._
+- Docent-handleiding: `docs/Handleiding ArtLab - Docker Desktop.pdf`, bron `docs/handleiding/handleiding.html` + `img/`
+  (PDF maken: Playwright `page.pdf` met Chrome). Gotchas uit de test: `docker-compose.yml` heeft geen `restart:`,
+  dus `website` start niet vanzelf na een reboot (inference wel); 5173/8080 luisteren op 0.0.0.0 (LAN), de
+  inference-poorten op 127.0.0.1 en zijn via `host.docker.internal` toch bereikbaar vanuit de backend-container.
+  Draait `run.py` tegelijk, dan pakt `localhost:5173` de Vite-server (::1), niet Docker.
