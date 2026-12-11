@@ -6,8 +6,8 @@
 - **2026-11-17** — Een Bash-heredoc met een groot bestand liep stuk in Git Bash ("unexpected EOF"); schrijf grote
   bestanden met de Write-tool.
 - **2026-11-25** — De meeste bestanden in `tests/` (test_ai, test_scheduler, test_portfolio, test_imagegen,
-  test_litesqldb) importeren nog `litesqldb`, dat sinds V1 niet meer bestaat: ze draaien niet. Actueel zijn
-  test_app, test_auth, test_mfa (getrackt) en test_sparring. `tests/test_store.py` uit V1 ontbreekt lokaal.
+  test_litesqldb) importeren nog `litesqldb`, dat sinds V1 niet meer bestaat: ze draaien niet. Alle tests zijn getrackt.
+  Werkend: test_queue/gpu/sparring/library/default_model (geen db), test_auth/mfa/conversations/model_settings, test_app.
 - **2026-11-25** — `route.split('/')` op `/sparring/x` geeft `['', 'sparring', 'x']`: de lege string telt mee.
 - **2026-11-25** — `python run.py` (uvicorn --reload) op Windows herlaadt niet: na "Reloading..." komt geen
   "Shutting down", het werkproces krijgt het stopsignaal niet en de oude code blijft draaien.

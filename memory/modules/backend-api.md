@@ -29,3 +29,5 @@ _Last updated: 2026-11-25, beeld- en chatroutes vervangen door gesprekken._
 - V35: backend luistert op **8080** (Dockerfile, compose, nginx, vite, run.py); 8000 blijft voor de inference-server.
   Op één machine: `INFERENCE_HOSTS=host.docker.internal`, op Linux plus `extra_hosts: host-gateway`.
   `INFERENCE_PORT` geldt voor alle nodes; een host met eigen poort (`ip:9000`) kan niet, de clients plakken de poort erachter.
+- Routes opsommen (bv. README-check): `app.routes` toont alleen `_IncludedRouter`-objecten (nieuwe FastAPI);
+  gebruik `app.openapi()["paths"]`. De README heeft een routetabel per onderwerp; houd die gelijk aan de code.

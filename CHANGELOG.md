@@ -2,6 +2,19 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V39 - 2026-12-11
+- `README.md` nagelopen tegen de code en herschreven, helemaal in het Nederlands. Fouten eruit:
+  `GET /api/settings/chat-catalog` bestaat niet meer (nu `GET /api/settings/chat-models/check?name=`), VS Code
+  F5-config (`.vscode` bestaat niet), `tests/test_store.py` (bestaat niet), "`.gitignore` negeert `tests/`"
+  (niet meer), "2FA alleen via /docs" (staat in Instellingen), "pull het chatmodel eerst" (scheduler doet het
+  zelf), `analyseer_portfolio` als tool (de backend roept het vooraf zelf aan).
+- Toegevoegd: alle `/auth`- en `/api/settings`-routes in tabellen per onderwerp, `.../image-models/<id>/reset`,
+  taaksoort `chat_model`, `system_prompt`, tabellen `custom_models`/`platform_settings`. Dubbele stukken
+  (wachtrij 2x, accounts 3x) samengevoegd. `uvicorn --reload --env-file` vervangen: werkt niet op Windows
+  (zie `run.py`).
+- Check: routes in README vs. `app.openapi()` vergeleken met een script (0 verschillen);
+  `uvicorn app:app --port 8080 --env-file .env` → `/docs` 200, `/api/portfolio` 401, `/` 404.
+
 ## V38 - 2026-12-11
 - Instellingen opnieuw ingedeeld (wens gebruiker: "ziet er slecht uit"; koos "menu links, inhoud rechts").
   `FrontEnd/src/pages/Settings.jsx`: menu `GROUPS` (Sparringpartner, Account, Geavanceerd) met eigen adres
