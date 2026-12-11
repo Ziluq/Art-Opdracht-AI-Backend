@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { PageHeading, isActive, taskState } from '../components.jsx'
 import {
   addChatModel, addImageModel, cancelTask, checkChatModel, deleteChatModel, deleteImageModel, getSettings, listServers,
-  saveChatOptions, saveImageModel, saveSettings,
+  resetImageModel, saveChatOptions, saveImageModel, saveSettings,
 } from '../services/ai.js'
 import { confirmTwoFactor, deleteAccount, disableTwoFactor, logout, setupTwoFactor } from '../services/auth.js'
 
-// Instellingen: één paneel met secties (titel links, velden rechts; op een telefoon eronder). Geen kaarten in kaarten.
+// Instellingen: links een menu (Sparringpartner, Account, Geavanceerd), rechts één paneel met dat onderdeel.
+// Elk onderdeel heeft een eigen adres (#/instellingen/<onderdeel>). Geen kaarten in kaarten.
 
 const paths = { ok: 'M5 12.5l4.5 4.5L19 7.5', bad: 'M6 6l12 12M18 6L6 18', checking: 'M21 12a9 9 0 1 1-9-9', down: 'M6 9l6 6 6-6' }
 
@@ -17,12 +18,27 @@ function Icon({ name, size = 18 }) {
   )
 }
 
-function Section({ id, title, children }) {
+// Een onderdeel blijft bestaan als je een ander bekijkt (hidden), zodat een half getypte systeemprompt niet weg is.
+// Of het zichtbaar is gaat via context naar Dialog: een open pop-up in een verborgen onderdeel moet dicht.
+const GroupVisible = createContext(true)
+
+function Group({ id, title, hidden, children }) {
   return (
-    <section className="settings-section" aria-labelledby={id}>
+    <section className="settings-group" aria-labelledby={id} hidden={hidden}>
       <h2 id={id}>{title}</h2>
-      <div className="settings-body">{children}</div>
+      <GroupVisible.Provider value={!hidden}>{children}</GroupVisible.Provider>
     </section>
+  )
+}
+
+// Eén instelling: naam links, waarde in het midden, knop rechts. Op een telefoon staat de naam erboven.
+function SettingRow({ label, children, actions }) {
+  return (
+    <div className="setting-row">
+      <div className="setting-label">{label}</div>
+      <div className="setting-value">{children}</div>
+      {actions && <div className="setting-actions">{actions}</div>}
+    </div>
   )
 }
 
@@ -37,11 +53,18 @@ function InfoDot({ label, text }) {
 }
 
 // Native <dialog>: Esc of klikken naast het venster sluit, behalve terwijl er iets bezig is.
-function Dialog({ title, busy, onClose, wide, children }) {
+// footer: knoppen die onderin blijven staan terwijl de rest scrolt (alleen in de brede pop-up).
+function Dialog({ title, busy, onClose, wide, footer, children }) {
   const dialog = useRef(null)
+  const visible = useContext(GroupVisible)
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
   }, [])
+  // Terug (of een ander menu-item) terwijl de pop-up open is: zijn onderdeel wordt verborgen, maar een modale
+  // <dialog> houdt de rest van de pagina onklikbaar. Dus sluiten.
+  useEffect(() => {
+    if (!visible) onClose()
+  }, [visible])
   return (
     <dialog ref={dialog} className={'confirm dialog' + (wide ? ' wide' : '')} aria-labelledby="dialog-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}
@@ -50,6 +73,7 @@ function Dialog({ title, busy, onClose, wide, children }) {
         <h2 id="dialog-title">{title}</h2>
         {children}
       </div>
+      {footer && <div className="dialog-footer">{footer}</div>}
     </dialog>
   )
 }
@@ -236,8 +260,8 @@ function SystemPrompt({ settings, onSaved }) {
     <form className="field" onSubmit={(event) => { event.preventDefault(); if (changed && text.trim()) save(text) }}>
       <div className="field-head">
         <span className="field-label-group">
-          <label htmlFor="system-prompt">Instructies voor de sparringpartner</label>
-          <span className="tag">{custom ? 'Aangepast' : 'Standaard'}</span>
+          <h3 className="settings-subhead"><label htmlFor="system-prompt">Systeemprompt</label></h3>
+          {custom && <span className="tag">Aangepast</span>}
         </span>
         {custom && <button type="button" className="text-link" disabled={busy} onClick={() => setConfirming(true)}
           title="Zet de instructies terug naar de standaardtekst uit de code.">Standaard terugzetten</button>}
@@ -343,15 +367,24 @@ function imageBody(f) {
   }
 }
 
-// Een beeldmodel bekijken (vast: alleen lezen), aanpassen of toevoegen (model = null).
+// Een beeldmodel aanpassen of toevoegen (model = null). Een vast model kan niet weg, wel terug naar de standaard.
 function ImageModelForm({ model, archs, onSaved, onDeleted }) {
   const adding = !model
-  const locked = model?.builtin
   const [form, setForm] = useState(() => imageForm(model))
   const [saved, setSaved] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const train = useRef(null)
   const { busy, error, run } = useAction()
+
+  const reset = () => run(async () => {
+    const next = await resetImageModel(model.id)
+    onSaved(next, model.id)
+    setForm(imageForm(next.image_models.find((m) => m.id === model.id)))
+    setConfirming(false)
+    setSaved(false)
+  })
   const set = (key) => (value) => { setForm((old) => ({ ...old, [key]: value })); setSaved(false) }
-  const field = (key) => ({ id: 'image-' + key, value: form[key], onChange: set(key), disabled: locked || busy })
+  const field = (key) => ({ id: 'image-' + key, value: form[key], onChange: set(key), disabled: busy })
 
   function submit(event) {
     event.preventDefault()
@@ -367,8 +400,24 @@ function ImageModelForm({ model, archs, onSaved, onDeleted }) {
   }
 
   return (
-    <form className="model-form" onSubmit={submit}>
-      {locked && <p className="notice info">Dit model hoort bij het platform. De instellingen liggen vast.</p>}
+    // Een fout veld in de dichte LoRA-training: eerst openklappen, anders kan de browser het niet aanwijzen.
+    <form className="model-form" onSubmit={submit} onInvalidCapture={() => { train.current.open = true }}>
+      {model?.changed && (
+        <div className="field-head">
+          <span className="tag">Aangepast</span>
+          <button type="button" className="text-link" disabled={busy} onClick={() => setConfirming(true)}
+            title="Zet alle instellingen van dit model terug naar die uit de code.">Standaard terugzetten</button>
+        </div>
+      )}
+      {confirming && (
+        <div className="notice info" role="alert">
+          <span>{model.label} krijgt weer de standaardinstellingen, voor alle studenten. Je aanpassingen gaan verloren.</span>
+          <span className="notice-actions">
+            <button type="button" className="pill" disabled={busy} onClick={() => setConfirming(false)}>Annuleren</button>
+            <button type="button" className="pill primary" disabled={busy} onClick={reset}>{busy ? 'Terugzetten…' : 'Terugzetten'}</button>
+          </span>
+        </div>
+      )}
       {adding && (
         <Setting id="image-id" label="Hugging Face-repo"
           note={<>Een diffusers-model, bijvoorbeeld <code>stabilityai/sdxl-turbo</code>. <a href="https://huggingface.co/models?library=diffusers&pipeline_tag=text-to-image" target="_blank" rel="noreferrer">Zoek op Hugging Face</a></>}>
@@ -378,10 +427,10 @@ function ImageModelForm({ model, archs, onSaved, onDeleted }) {
       )}
       <Setting id="image-label" label="Naam in de lijst">
         <input id="image-label" className="control" value={form.label} onChange={(event) => set('label')(event.target.value)}
-          required maxLength={60} disabled={locked || busy} />
+          required maxLength={60} disabled={busy} />
       </Setting>
 
-      <h3 className="model-form-head">Beelden maken</h3>
+      <h4 className="model-form-head">Beelden maken</h4>
       <div className="model-grid">
         <Setting id="image-width" label="Breedte (px)"><NumberInput {...field('width')} required min={64} max={2048} step={8} /></Setting>
         <Setting id="image-height" label="Hoogte (px)"><NumberInput {...field('height')} required min={64} max={2048} step={8} /></Setting>
@@ -390,58 +439,60 @@ function ImageModelForm({ model, archs, onSaved, onDeleted }) {
       </div>
       <Setting id="image-negative_prompt" label="Negatieve prompt">
         <input id="image-negative_prompt" className="control" value={form.negative_prompt} onChange={(event) => set('negative_prompt')(event.target.value)}
-          maxLength={4000} disabled={locked || busy} placeholder="Geen" />
+          maxLength={4000} disabled={busy} placeholder="Geen" />
       </Setting>
 
-      <h3 className="model-form-head">LoRA trainen</h3>
-      <div className="model-grid">
-        <Setting id="image-arch" label="Architectuur">
-          <Select {...field('arch')} onChange={(event) => set('arch')(event.target.value)}>
-            {(archs.includes(form.arch) ? archs : [form.arch, ...archs]).map((arch) => <option key={arch} value={arch}>{arch}</option>)}
-          </Select>
-        </Setting>
-        <Setting id="image-scheduler" label="Scheduler">
-          <Select {...field('scheduler')} onChange={(event) => set('scheduler')(event.target.value)}>
-            <option value="ddpm">ddpm</option>
-            <option value="flowmatch">flowmatch</option>
-          </Select>
-        </Setting>
-        <Setting id="image-train_steps" label="Trainingsstappen"><NumberInput {...field('train_steps')} required min={100} max={10000} step={1} /></Setting>
-        <Setting id="image-lr" label="Leersnelheid"><NumberInput {...field('lr')} required min={0.000001} max={0.01} step="any" /></Setting>
-        <Setting id="image-rank" label="Rank"><NumberInput {...field('rank')} required min={1} max={256} step={1} /></Setting>
-        <Setting id="image-sample_guidance" label="Guidance voorbeelden"><NumberInput {...field('sample_guidance')} required min={0} max={50} step="any" /></Setting>
-      </div>
-      <p className="field-note">Architectuur en scheduler moeten bij het model passen, anders mislukt de training.</p>
-      <Setting id="image-resolution" label="Trainingsresoluties (px)" note="Eén tot vier maten, deelbaar door 64, bijvoorbeeld 512, 768.">
-        <input id="image-resolution" className="control" value={form.resolution} onChange={(event) => set('resolution')(event.target.value)}
-          required pattern="\s*\d+(\s*,\s*\d+){0,3}\s*" disabled={locked || busy} />
-      </Setting>
-      <div className="checks">
-        <Check id="image-quantize" label="Model kwantiseren" checked={form.quantize} onChange={set('quantize')} disabled={locked || busy} />
-        <Check id="image-quantize_te" label="Tekstencoder kwantiseren" checked={form.quantize_te} onChange={set('quantize_te')} disabled={locked || busy} />
-        <Check id="image-low_vram" label="Weinig VRAM" checked={form.low_vram} onChange={set('low_vram')} disabled={locked || busy} />
-      </div>
-      <div className="model-grid">
-        <Setting id="image-qtype" label="Kwantisatietype">
-          <input id="image-qtype" className="control" value={form.qtype} onChange={(event) => set('qtype')(event.target.value)}
-            pattern="[a-z0-9_]{1,20}" disabled={locked || busy} placeholder="Standaard" spellCheck="false" />
-        </Setting>
-      </div>
-      <Setting id="image-assistant_lora_path" label="Training-adapter">
-        <input id="image-assistant_lora_path" className="control" value={form.assistant_lora_path} onChange={(event) => set('assistant_lora_path')(event.target.value)}
-          pattern="[\w.\-]+/[\w.\-]+/[\w.\/\-]+\.safetensors" maxLength={300} disabled={locked || busy} placeholder="Geen" spellCheck="false" />
-      </Setting>
+      <details className="model-advanced" ref={train} open={adding}>
+        <summary>LoRA-training</summary>
+        <div className="model-advanced-body">
+          <div className="model-grid">
+            <Setting id="image-arch" label="Architectuur">
+              <Select {...field('arch')} onChange={(event) => set('arch')(event.target.value)}>
+                {(archs.includes(form.arch) ? archs : [form.arch, ...archs]).map((arch) => <option key={arch} value={arch}>{arch}</option>)}
+              </Select>
+            </Setting>
+            <Setting id="image-scheduler" label="Scheduler">
+              <Select {...field('scheduler')} onChange={(event) => set('scheduler')(event.target.value)}>
+                <option value="ddpm">ddpm</option>
+                <option value="flowmatch">flowmatch</option>
+              </Select>
+            </Setting>
+            <Setting id="image-train_steps" label="Trainingsstappen"><NumberInput {...field('train_steps')} required min={100} max={10000} step={1} /></Setting>
+            <Setting id="image-lr" label="Leersnelheid"><NumberInput {...field('lr')} required min={0.000001} max={0.01} step="any" /></Setting>
+            <Setting id="image-rank" label="Rank"><NumberInput {...field('rank')} required min={1} max={256} step={1} /></Setting>
+            <Setting id="image-sample_guidance" label="Guidance voorbeelden"><NumberInput {...field('sample_guidance')} required min={0} max={50} step="any" /></Setting>
+          </div>
+          <p className="field-note">Architectuur en scheduler moeten bij het model passen, anders mislukt de training.</p>
+          <Setting id="image-resolution" label="Trainingsresoluties (px)" note="Eén tot vier maten, deelbaar door 64, bijvoorbeeld 512, 768.">
+            <input id="image-resolution" className="control" value={form.resolution} onChange={(event) => set('resolution')(event.target.value)}
+              required pattern="\s*\d+(\s*,\s*\d+){0,3}\s*" disabled={busy} />
+          </Setting>
+          <div className="checks">
+            <Check id="image-quantize" label="Model kwantiseren" checked={form.quantize} onChange={set('quantize')} disabled={busy} />
+            <Check id="image-quantize_te" label="Tekstencoder kwantiseren" checked={form.quantize_te} onChange={set('quantize_te')} disabled={busy} />
+            <Check id="image-low_vram" label="Weinig VRAM" checked={form.low_vram} onChange={set('low_vram')} disabled={busy} />
+          </div>
+          <div className="model-grid">
+            <Setting id="image-qtype" label="Kwantisatietype">
+              <input id="image-qtype" className="control" value={form.qtype} onChange={(event) => set('qtype')(event.target.value)}
+                pattern="[a-z0-9_]{1,20}" disabled={busy} placeholder="Standaard" spellCheck="false" />
+            </Setting>
+          </div>
+          <Setting id="image-assistant_lora_path" label="Training-adapter">
+            <input id="image-assistant_lora_path" className="control" value={form.assistant_lora_path} onChange={(event) => set('assistant_lora_path')(event.target.value)}
+              pattern="[\w.\-]+/[\w.\-]+/[\w.\/\-]+\.safetensors" maxLength={300} disabled={busy} placeholder="Geen" spellCheck="false" />
+          </Setting>
+        </div>
+      </details>
 
       {error && <p className="notice error" role="alert">{error}</p>}
-      {!locked && (
-        <div className="prompt-actions">
-          <p className={'field-status' + (saved ? ' saved' : '')} role="status">{saved ? 'Opgeslagen' : ''}</p>
-          <button className={'pill' + (adding ? ' primary' : '')} disabled={busy}>
-            {adding ? (busy ? 'Toevoegen…' : 'Toevoegen') : (busy ? 'Opslaan…' : 'Wijzigingen opslaan')}
-          </button>
-        </div>
-      )}
-      {!locked && !adding && (
+      <div className="prompt-actions">
+        <p className={'field-status' + (saved ? ' saved' : '')} role="status">{saved ? 'Opgeslagen' : ''}</p>
+        <button className={'pill' + (adding ? ' primary' : '')} disabled={busy}>
+          {adding ? (busy ? 'Toevoegen…' : 'Toevoegen') : (busy ? 'Opslaan…' : 'Wijzigingen opslaan')}
+        </button>
+      </div>
+      {!adding && !model.builtin && (
         <DeleteModel consequence={`${model.label} gaat voor iedereen uit de lijst. Wie het gebruikt, krijgt weer het standaardmodel.`}
           onDelete={async () => onDeleted(await deleteImageModel(model.id))} />
       )}
@@ -473,11 +524,11 @@ function ChatModelForm({ name, settings, onSaved, onDeleted }) {
 
   return (
     <form className="model-form" onSubmit={submit}>
-      {locked && <p className="notice info">Dit is het standaardmodel. De instellingen liggen vast.</p>}
+      {locked && <p className="field-note">Dit is het standaardmodel: de instellingen liggen vast.</p>}
       <div className="model-grid">
         {CHAT_OPTIONS.map(([key, label, limits]) => (
           <Setting key={key} id={'chat-' + key} label={label}>
-            <NumberInput id={'chat-' + key} value={form[key]} disabled={locked || busy} {...limits}
+            <NumberInput id={'chat-' + key} value={form[key]} disabled={busy || locked} {...limits}
               placeholder={key === 'num_ctx' ? String(settings.default_chat_options.num_ctx) : 'Standaard'}
               onChange={(value) => { setForm((old) => ({ ...old, [key]: value })); setSaved(false) }} />
           </Setting>
@@ -498,8 +549,9 @@ function ChatModelForm({ name, settings, onSaved, onDeleted }) {
   )
 }
 
-// De pop-up: links (op een telefoon boven) de modellen, daaronder of ernaast de instellingen van het gekozen model.
-// "Gebruik dit model" slaat de keuze op; bekijken en aanpassen verandert je keuze niet.
+// De pop-up: links (op een telefoon boven) de modellen, rechts de instellingen van het bekeken model. Lijst en
+// instellingen scrollen elk apart, de knoppen staan vast onderin. "Gebruik dit model" slaat de keuze op; bekijken
+// en aanpassen verandert je keuze niet.
 function ModelPicker({ kind, settings, onSettings, onChosen, tasks, onTasksChange, onClose }) {
   const chat = kind === 'chat'
   const field = chat ? 'chat_model' : 'image_model'
@@ -510,8 +562,8 @@ function ModelPicker({ kind, settings, onSettings, onChosen, tasks, onTasksChang
   const inUse = models.some((model) => model.id === settings[field]) ? settings[field] : fallback
   const [selected, setSelected] = useState(inUse)
   const { busy, error, run } = useAction()
-  const current = models.find((model) => model.id === selected)
-  const shown = selected === NEW || current ? selected : inUse  // het bekeken model is verwijderd: terug naar wat in gebruik is
+  const shown = selected === NEW || models.some((model) => model.id === selected) ? selected : inUse  // het bekeken model is verwijderd: terug naar wat in gebruik is
+  const model = models.find((item) => item.id === shown)
 
   const use = () => run(async () => {
     onSettings(await saveSettings({ [field]: selected === fallback ? null : selected }))
@@ -520,19 +572,31 @@ function ModelPicker({ kind, settings, onSettings, onChosen, tasks, onTasksChang
   })
   const deleted = (next) => { onSettings(next); setSelected(null) }  // daarna: wat in gebruik is (of de standaard)
 
+  const footer = (
+    <>
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <button type="button" className="pill" disabled={busy} onClick={onClose}>Sluiten</button>
+      {shown !== NEW && shown !== inUse && (
+        <button type="button" className="pill primary" disabled={busy} onClick={use}>{busy ? 'Opslaan…' : 'Gebruik dit model'}</button>
+      )}
+    </>
+  )
+
   return (
-    <Dialog title={chat ? 'Taalmodel kiezen' : 'Beeldmodel kiezen'} busy={busy} onClose={onClose} wide>
+    <Dialog title={chat ? 'Taalmodel kiezen' : 'Beeldmodel kiezen'} busy={busy} onClose={onClose} wide footer={footer}>
       <div className="picker">
         <fieldset className="model-list">
           <legend className="sr-only">{chat ? 'Taalmodellen' : 'Beeldmodellen'}</legend>
-          {models.map((model) => (
-            <label key={model.id} className={'model-option' + (shown === model.id ? ' selected' : '')}>
-              <input type="radio" name={'model-' + kind} checked={shown === model.id} onChange={() => setSelected(model.id)} />
-              <span className="model-option-name">{model.label}</span>
-              <span className="model-option-tags">
-                {model.id === inUse && <span className="tag ollama">In gebruik</span>}
-                {model.builtin && <span className="tag" title="De instellingen van dit model liggen vast.">Vast</span>}
-              </span>
+          {models.map((item) => (
+            <label key={item.id} className={'model-option' + (shown === item.id ? ' selected' : '')}>
+              <input type="radio" name={'model-' + kind} checked={shown === item.id} onChange={() => setSelected(item.id)} />
+              <span className="model-option-name" translate="no">{item.label}</span>
+              {(item.id === inUse || item.changed) && (
+                <span className="model-option-meta">
+                  {item.id === inUse && <span className="in-use"><Icon name="ok" size={12} />In gebruik</span>}
+                  {item.changed && <span>Aangepast</span>}
+                </span>
+              )}
             </label>
           ))}
           <label className={'model-option add' + (shown === NEW ? ' selected' : '')}>
@@ -543,6 +607,10 @@ function ModelPicker({ kind, settings, onSettings, onChosen, tasks, onTasksChang
         </fieldset>
 
         <div className="picker-detail">
+          <div className="picker-head">
+            <h3 translate={shown === NEW ? undefined : 'no'}>{shown === NEW ? (chat ? 'Taalmodel toevoegen' : 'Beeldmodel toevoegen') : model.label}</h3>
+            {!chat && shown !== NEW && <p translate="no">{model.id}</p>}
+          </div>
           {shown === NEW && chat && (
             <>
               <AddModel onTasksChange={onTasksChange} installed={settings.chat_models} onChoose={(name) => setSelected(name)} />
@@ -556,39 +624,25 @@ function ModelPicker({ kind, settings, onSettings, onChosen, tasks, onTasksChang
             <ChatModelForm key={shown} name={shown} settings={settings} onSaved={onSettings} onDeleted={deleted} />
           )}
           {shown !== NEW && !chat && (
-            <ImageModelForm key={shown} model={models.find((model) => model.id === shown)} archs={settings.image_archs}
-              onSaved={(next) => onSettings(next)} onDeleted={deleted} />
+            <ImageModelForm key={shown} model={model} archs={settings.image_archs} onSaved={(next) => onSettings(next)} onDeleted={deleted} />
           )}
         </div>
-      </div>
-      {error && <p className="notice error" role="alert">{error}</p>}
-      <div className="confirm-actions picker-actions">
-        <button type="button" className="pill" disabled={busy} onClick={onClose}>Sluiten</button>
-        {shown !== NEW && shown !== inUse && (
-          <button type="button" className="pill primary" disabled={busy} onClick={use}>{busy ? 'Opslaan…' : 'Gebruik dit model'}</button>
-        )}
       </div>
     </Dialog>
   )
 }
 
-function Models({ tasks, onTasksChange }) {
-  const [settings, setSettings] = useState(null)
-  const [saving, setSaving] = useState(null)  // { field, text }: "Opslaan…" of "Opgeslagen" onder het veld dat je koos
+// Het taal- en beeldmodel van de student: wat er nu gebruikt wordt, Wijzigen (de pop-up) en terug naar de standaard.
+function Models({ settings, onSettings, tasks, onTasksChange }) {
+  const [saving, setSaving] = useState(null)  // { field, text }: "Opslaan…" of "Opgeslagen" bij het model dat je koos
   const [error, setError] = useState('')
   const [picker, setPicker] = useState(null)  // 'chat' of 'image': die pop-up staat open
-  // Klaar met toevoegen: de lijsten opnieuw ophalen, dan staat het nieuwe model erin.
-  const added = tasks.filter((task) => task.kind === 'chat_model' && task.status === 'done').length
-
-  useEffect(() => {
-    getSettings().then(setSettings).catch((problem) => setError(problem.message))
-  }, [added])
 
   async function choose(field, value) {
     setSaving({ field, text: 'Opslaan…' })
     setError('')
     try {
-      setSettings(await saveSettings({ [field]: value }))
+      onSettings(await saveSettings({ [field]: value }))
       setSaving({ field, text: 'Opgeslagen' })
     } catch (problem) {
       setError(problem.message)
@@ -596,17 +650,10 @@ function Models({ tasks, onTasksChange }) {
     }
   }
 
-  if (!settings) {
-    return (
-      <Section id="settings-partner" title="Sparringpartner">
-        {error ? <p className="notice error" role="alert">{error}</p> : <p className="field-note">Instellingen laden…</p>}
-      </Section>
-    )
-  }
   const busy = saving?.text === 'Opslaan…'
-  // Altijd ruimte voor de status, zodat "Opgeslagen" niets laat verspringen.
+  // Altijd aanwezig, zodat een schermlezer de melding hoort; leeg neemt geen ruimte.
   const status = (field) => (
-    <p className={'field-status' + (saving?.field === field && !busy ? ' saved' : '')} role="status">{saving?.field === field ? saving.text : ''}</p>
+    <span className={'setting-status' + (saving?.field === field && !busy ? ' saved' : '')} role="status">{saving?.field === field ? saving.text : ''}</span>
   )
   const fallback = settings.default_chat_model
   const imageFallback = settings.image_models.find((model) => model.id === settings.default_image_model)
@@ -614,52 +661,47 @@ function Models({ tasks, onTasksChange }) {
   const imageChoice = settings.image_models.find((model) => model.id === settings.image_model)
   // Het gekozen model kan van de GPU-server verdwenen zijn: toon het dan toch, de sparringpartner valt terug op de standaard.
   const missing = settings.chat_model && !settings.chat_models.includes(settings.chat_model)
+  const backToDefault = (field, name) => (
+    <button type="button" className="text-link" disabled={busy} onClick={() => choose(field, null)} title={'Terug naar ' + name}>Standaard gebruiken</button>
+  )
   return (
     <>
-      <Section id="settings-partner" title="Sparringpartner">
-        <div className="field">
-          <div className="field-head">
-            <span className="field-label">Taalmodel</span>
-            {settings.chat_model && <button type="button" className="text-link" disabled={busy} onClick={() => choose('chat_model', null)}>Standaard gebruiken</button>}
-          </div>
-          <div className="model-current">
-            <span className="model-current-name">{settings.chat_model ?? fallback}{!settings.chat_model && <small> (standaard)</small>}</span>
-            <button type="button" className="pill" disabled={busy} onClick={() => setPicker('chat')}
-              title="Kies, bekijk of voeg een taalmodel toe, en stel het in.">Taalmodel kiezen</button>
-          </div>
-          {status('chat_model')}
-        </div>
-        {missing && <p className="notice error" role="alert">Dit model staat niet meer op de GPU-server. Je sparringpartner gebruikt nu {fallback}.</p>}
-        <Downloads tasks={tasks} onTasksChange={onTasksChange} />
-
-        <div className="field">
-          <div className="field-head">
-            <span className="field-label-group">
-              <span className="field-label">Beeldmodel</span>
-              <InfoDot label="Wanneer telt het beeldmodel?"
-                text="Voor beelden zonder LoRA en voor nieuwe LoRA's. Een LoRA maakt altijd beelden met het model waarop hij getraind is." />
-            </span>
-            {imageChoice && <button type="button" className="text-link" disabled={busy} onClick={() => choose('image_model', null)}>Standaard gebruiken</button>}
-          </div>
-          <div className="model-current">
-            <span className="model-current-name">{(imageChoice ?? imageFallback).label}{!imageChoice && <small> (standaard)</small>}</span>
-            <button type="button" className="pill" disabled={busy} onClick={() => setPicker('image')}
-              title="Kies, bekijk of voeg een beeldmodel toe, en stel het in.">Beeldmodel kiezen</button>
-          </div>
-          {status('image_model')}
-        </div>
-        {error && <p className="notice error" role="alert">{error}</p>}
-      </Section>
-
-      <Section id="settings-prompt" title="Systeemprompt">
-        <SystemPrompt settings={settings} onSaved={setSettings} />
-      </Section>
-
+      <div className="setting-rows">
+        <SettingRow label="Taalmodel" actions={
+          <button type="button" className="pill" disabled={busy} onClick={() => setPicker('chat')}
+            aria-label="Taalmodel wijzigen" title="Kies, bekijk of voeg een taalmodel toe, en stel het in.">Wijzigen</button>
+        }>
+          <strong translate="no">{settings.chat_model ?? fallback}</strong>
+          <span className="setting-meta">{settings.chat_model ? backToDefault('chat_model', fallback) : 'Standaard'}{status('chat_model')}</span>
+        </SettingRow>
+        <SettingRow label={<>Beeldmodel <InfoDot label="Wanneer telt het beeldmodel?"
+          text="Voor beelden zonder LoRA en voor nieuwe LoRA's. Een LoRA maakt altijd beelden met het model waarop hij getraind is." /></>}
+          actions={<button type="button" className="pill" disabled={busy} onClick={() => setPicker('image')}
+            aria-label="Beeldmodel wijzigen" title="Kies, bekijk of voeg een beeldmodel toe, en stel het in.">Wijzigen</button>}>
+          <strong translate="no">{(imageChoice ?? imageFallback).label}</strong>
+          <span className="setting-meta">{imageChoice ? backToDefault('image_model', imageFallback.label) : 'Standaard'}{status('image_model')}</span>
+        </SettingRow>
+      </div>
+      {missing && <p className="notice error" role="alert">Je taalmodel staat niet meer op de GPU-server. Je sparringpartner gebruikt nu {fallback}.</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
+      <Downloads tasks={tasks} onTasksChange={onTasksChange} />
       {picker && (
-        <ModelPicker kind={picker} settings={settings} onSettings={setSettings} tasks={tasks} onTasksChange={onTasksChange}
+        <ModelPicker kind={picker} settings={settings} onSettings={onSettings} tasks={tasks} onTasksChange={onTasksChange}
           onChosen={(field) => setSaving({ field, text: 'Opgeslagen' })} onClose={() => setPicker(null)} />
       )}
     </>
+  )
+}
+
+// Zolang /api/settings laadt (tot ~10 s als een GPU-server niet antwoordt): de rijen staan er al, de waarde nog niet.
+function ModelsLoading({ error, onRetry }) {
+  if (error) return <LoadError message={error} onRetry={onRetry} />
+  return (
+    <div className="setting-rows" aria-busy="true">
+      {['Taalmodel', 'Beeldmodel'].map((label) => (
+        <SettingRow key={label} label={label}><span className="skeleton" aria-label="Laden" /></SettingRow>
+      ))}
+    </div>
   )
 }
 
@@ -671,12 +713,22 @@ const outages = {
   toolkit: "LoRA's trainen kan niet",
 }
 
-// Per GPU-server: welke services de scheduler bij zijn laatste check bereikte, wat er loopt en wat erop staat.
-function Servers({ tasks }) {
+// Laden mislukt: de melding met de knop om het opnieuw te proberen (tijdens het laden staat er weer 'laden…').
+function LoadError({ message, onRetry }) {
+  return (
+    <div className="notice error" role="alert">
+      <span>{message}</span>
+      <button type="button" className="pill" onClick={onRetry}>Opnieuw laden</button>
+    </div>
+  )
+}
+
+// De GPU-servers, voor de storingsmelding (Sparringpartner) en de lijst (Geavanceerd). Een taak begint of stopt: opnieuw.
+function useServers(tasks) {
   const [servers, setServers] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const busy = tasks.filter(isActive).length  // een taak begint of stopt: opnieuw ophalen
+  const busy = tasks.filter(isActive).length
 
   function load() {
     setLoading(true)
@@ -684,48 +736,66 @@ function Servers({ tasks }) {
     return listServers().then(setServers).catch((problem) => setError(problem.message)).finally(() => setLoading(false))
   }
   useEffect(() => { load() }, [busy])
+  return { servers, error, loading, load }
+}
 
-  if (!servers) return error ? <p className="notice error" role="alert">{error}</p> : <p className="field-note">Servers laden…</p>
+// Alleen wat op geen enkele GPU-server draait raakt de student (de scheduler kiest een server waar het wel draait).
+function Outages({ servers, loading, load }) {
+  if (!servers?.length) return null
+  const down = serviceNames.filter(([key]) => servers.every((server) => !server[key]))
+  const messages = down.map(([key, label]) => `${label} staat uit: ${outages[key]}.`)
+  // Een chat heeft Ollama en de beeldserver op dezelfde server nodig: elk ergens aan is niet genoeg.
+  if (!down.some(([key]) => key !== 'toolkit') && !servers.some((server) => server.ollama && server.imagegen)) {
+    messages.push('Geen GPU-server heeft Ollama en de beeldserver allebei aan: de sparringpartner kan niet antwoorden.')
+  }
+  if (!messages.length) return null
+  return (
+    <div className="notice error" role="alert">
+      <span>{messages.join(' ')}</span>
+      <button type="button" className="pill" disabled={loading} onClick={load} title="Haalt de laatste controle van de GPU-server opnieuw op.">
+        {loading ? 'Vernieuwen…' : 'Vernieuwen'}
+      </button>
+    </div>
+  )
+}
+
+// Per GPU-server: welke services de scheduler bij zijn laatste check bereikte, wat er loopt en wat erop staat.
+function Servers({ servers, error, loading, load }) {
+  if (!servers) return error ? <LoadError message={error} onRetry={load} /> : <p className="field-note">Servers laden…</p>
   if (!servers.length) return <p className="empty-state">Geen GPU-servers ingesteld. Zet ze in <code>INFERENCE_HOSTS</code> in <code>.env</code>.</p>
   return (
     <ul className="server-list">
-      {servers.map((server) => {
-        const off = serviceNames.filter(([key]) => !server[key])
-        return (
-          <li key={server.host} className="server">
-            <div className="server-head">
-              <span className="server-name">
-                <h3>{server.host.replace(/^https?:\/\//, '')}</h3>
-                <span className={'tag' + (server.task ? ' ollama' : '')}>{server.task ? taskNames[server.task] ?? 'Bezig' : 'Vrij'}</span>
-              </span>
+      {servers.map((server) => (
+        <li key={server.host} className="server">
+          <div className="server-head">
+            <span className="server-name">
+              <h4 translate="no">{server.host.replace(/^https?:\/\//, '')}</h4>
+              <span className={'tag' + (server.task ? ' ollama' : '')}>{server.task ? taskNames[server.task] ?? 'Bezig' : 'Vrij'}</span>
+            </span>
+            <span className="server-checked">
               {server.checked_at && (
                 <time className="field-note" dateTime={server.checked_at} title={new Date(server.checked_at).toLocaleString('nl-NL')}>
                   Gecontroleerd om {new Date(server.checked_at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}
                 </time>
               )}
-            </div>
-            <ul className="services" aria-label="Services">
-              {serviceNames.map(([key, label]) => (
-                <li key={key} className={server[key] ? 'on' : 'off'}>
-                  <span className="dot" aria-hidden="true" />{label} <span>{server[key] ? 'aan' : 'uit'}</span>
-                </li>
-              ))}
-            </ul>
-            {off.length > 0 && (
-              <div className="notice error" role="alert">
-                <span>{off.map(([key, label]) => `${label} staat uit: ${outages[key]}.`).join(' ')}</span>
-                <button type="button" className="pill" disabled={loading} onClick={load} title="Haalt de laatste controle van de GPU-server opnieuw op.">
-                  {loading ? 'Vernieuwen…' : 'Vernieuwen'}
-                </button>
-              </div>
-            )}
-            <div className="server-models">
-              <ModelList title="Taalmodellen" models={server.chat_models} />
-              <ModelList title="Beeldmodellen" models={server.image_models} />
-            </div>
-          </li>
-        )
-      })}
+              <button type="button" className="text-link" disabled={loading} onClick={load} title="Haalt de laatste controle van de GPU-server opnieuw op.">
+                {loading ? 'Vernieuwen…' : 'Vernieuwen'}
+              </button>
+            </span>
+          </div>
+          <ul className="services" aria-label="Services">
+            {serviceNames.map(([key, label]) => (
+              <li key={key} className={server[key] ? 'on' : 'off'}>
+                <span className="dot" aria-hidden="true" />{label} <span>{server[key] ? 'aan' : 'uit'}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="server-models">
+            <ModelList title="Taalmodellen" models={server.chat_models} />
+            <ModelList title="Beeldmodellen" models={server.image_models} />
+          </div>
+        </li>
+      ))}
     </ul>
   )
 }
@@ -733,8 +803,8 @@ function Servers({ tasks }) {
 function ModelList({ title, models }) {
   return (
     <div>
-      <h4>{title} <span className="tabular-nums">({models.length})</span></h4>
-      {models.length ? <ul>{models.map((name) => <li key={name}>{name}</li>)}</ul> : <p>Geen</p>}
+      <h5>{title} <span className="tabular-nums">({models.length})</span></h5>
+      {models.length ? <ul translate="no">{models.map((name) => <li key={name}>{name}</li>)}</ul> : <p>Geen</p>}
     </div>
   )
 }
@@ -902,23 +972,19 @@ function AccountSettings({ account }) {
   const [open, setOpen] = useState(null)  // 'mfa-on' | 'mfa-off' | 'delete'
   const close = () => setOpen(null)
   return (
-    <div className="account">
-      <div className="account-row">
-        <div>
-          <p className="field-note">Ingelogd als</p>
-          <p className="account-value" translate="no">{account.username}</p>
-        </div>
-        <button type="button" className="pill" onClick={logout}>Uitloggen</button>
-      </div>
-      <div className="account-row">
-        <div>
-          <p className="account-value">Tweestapsverificatie</p>
-          <p className="field-note">{account.mfa_enabled ? 'Aan' : 'Uit'}</p>
-        </div>
-        <button type="button" className="pill" onClick={() => setOpen(account.mfa_enabled ? 'mfa-off' : 'mfa-on')}
-          title={account.mfa_enabled ? undefined : 'Daarna vraagt inloggen ook om een code uit een app op je telefoon.'}>
-          {account.mfa_enabled ? 'Uitzetten' : 'Aanzetten'}
-        </button>
+    <>
+      <div className="setting-rows">
+        <SettingRow label="Ingelogd als" actions={<button type="button" className="pill" onClick={logout}>Uitloggen</button>}>
+          <strong translate="no">{account.username}</strong>
+        </SettingRow>
+        <SettingRow label="Tweestapsverificatie" actions={
+          <button type="button" className="pill" onClick={() => setOpen(account.mfa_enabled ? 'mfa-off' : 'mfa-on')}
+            title={account.mfa_enabled ? undefined : 'Daarna vraagt inloggen ook om een code uit een app op je telefoon.'}>
+            {account.mfa_enabled ? 'Uitzetten' : 'Aanzetten'}
+          </button>
+        }>
+          <strong>{account.mfa_enabled ? 'Aan' : 'Uit'}</strong>
+        </SettingRow>
       </div>
       <div className="danger-zone">
         <p className="account-value">Account verwijderen</p>
@@ -927,18 +993,57 @@ function AccountSettings({ account }) {
       {open === 'mfa-on' && <TwoFactorOn onClose={close} />}
       {open === 'mfa-off' && <TwoFactorOff onClose={close} />}
       {open === 'delete' && <DeleteAccount username={account.username} onClose={close} />}
-    </div>
+    </>
   )
 }
 
-export default function Settings({ account, tasks, onTasksChange }) {
+const GROUPS = [['sparringpartner', 'Sparringpartner'], ['account', 'Account'], ['geavanceerd', 'Geavanceerd']]
+
+// section: het deel van de route na #/instellingen/. Onbekend of leeg = Sparringpartner.
+export default function Settings({ account, tasks, onTasksChange, section }) {
+  const shown = GROUPS.some(([key]) => key === section) ? section : GROUPS[0][0]
+  const [settings, setSettings] = useState(null)
+  const [error, setError] = useState('')
+  const servers = useServers(tasks)
+  // Klaar met een taalmodel toevoegen: de lijsten opnieuw ophalen, dan staat het nieuwe model erin.
+  const added = tasks.filter((task) => task.kind === 'chat_model' && task.status === 'done').length
+
+  function load() {
+    setError('')
+    getSettings().then(setSettings).catch((problem) => setError(problem.message))
+  }
+  useEffect(load, [added])
+
   return (
     <section>
       <PageHeading title="Instellingen" />
-      <div className="panel settings">
-        <Models tasks={tasks} onTasksChange={onTasksChange} />
-        <Section id="settings-servers" title="GPU-servers"><Servers tasks={tasks} /></Section>
-        <Section id="settings-account" title="Account"><AccountSettings account={account} /></Section>
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Onderdelen">
+          {GROUPS.map(([key, label]) => (
+            <a key={key} href={'#/instellingen/' + key} aria-current={shown === key ? 'page' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <div className="panel settings">
+          <Group id="settings-partner" title="Sparringpartner" hidden={shown !== 'sparringpartner'}>
+            <Outages {...servers} />
+            {settings
+              ? <Models settings={settings} onSettings={setSettings} tasks={tasks} onTasksChange={onTasksChange} />
+              : <ModelsLoading error={error} onRetry={load} />}
+          </Group>
+          <Group id="settings-account" title="Account" hidden={shown !== 'account'}>
+            <AccountSettings account={account} />
+          </Group>
+          <Group id="settings-advanced" title="Geavanceerd" hidden={shown !== 'geavanceerd'}>
+            <div className="settings-sub">
+              {settings ? <SystemPrompt settings={settings} onSaved={setSettings} />
+                : error ? <LoadError message={error} onRetry={load} /> : <p className="field-note">Systeemprompt laden…</p>}
+            </div>
+            <div className="settings-sub">
+              <h3 className="settings-subhead">GPU-servers</h3>
+              <Servers {...servers} />
+            </div>
+          </Group>
+        </div>
       </div>
     </section>
   )

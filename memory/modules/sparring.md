@@ -66,7 +66,7 @@
   `extensions_built_in/diffusion_models/ui.tsx` van ostris/ai-toolkit (`name: "zimage:turbo"` + `defaults`): daar de
   model-blok-velden voor een nieuw model vandaan halen. De node draait ai-toolkit commit beb9482 (kent zimage:turbo).
 
-_Last updated: 2026-12-02, Z-Image Turbo (V24)._
+_Last updated: 2026-12-11, vaste beeldmodellen aanpasbaar (V37)._
 
 - Vergelijking 2026-12-01 (V21-code, LoRA "Van Gogh", 2 vragen x 5, echte beelden): `qwen3-vl:8b-instruct` 10/10 een
   beeld, ~14 s per vraag, 1/10 antwoord met een taalfout, antwoorden gaan over wat in het beeld staat.
@@ -107,6 +107,10 @@ _Last updated: 2026-12-02, Z-Image Turbo (V24)._
   (group "image") + `sd1`; bij een nieuwe ai-toolkit-versie bijwerken. Toevoegen checkt `huggingface.co/api/models/<id>`
   (401 = bestaat niet, `library_name`/tags `diffusers`). `_Turn.ask` mergt `store.custom_models("chat")[model]` over
   `OPTIONS`; na de 404-terugval naar `CHAT_MODEL` gelden die opties niet meer. Test: `tests/test_model_settings.py`.
+- V37 vaste beeldmodellen aanpassen: een `custom_models`-rij met de naam van een vast model vervangt diens instellingen
+  helemaal (`image_models()` geeft `changed=True`). `POST /api/settings/image-models/<id>/reset` haalt de rij weg met
+  `delete_custom_model(..., unchoose=False)`: wie het model gekozen had, houdt het. DELETE op een vast model blijft 403.
+  `tests/test_model_settings.py` past SD 1.5 in de echte database aan en zet een eerdere aanpassing daarna terug.
 - Route-paden met een modelnaam gebruiken `{x:path}` (namen bevatten `/` en `:`); de frontend codeert elk deel apart.
 - `GET /api/settings` duurt tot ~10 s als een node niet antwoordt (`_chat_models`), ook na elke PUT/DELETE die de
   instellingen teruggeeft.

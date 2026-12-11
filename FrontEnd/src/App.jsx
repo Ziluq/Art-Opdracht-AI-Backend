@@ -130,7 +130,7 @@ function Workspace({ account }) {
       break
     }
     case 'uitleg': content = <Uitleg />; break
-    case 'instellingen': content = <Settings account={account} tasks={tasks} onTasksChange={refreshTasks} />; break
+    case 'instellingen': content = <Settings account={account} tasks={tasks} onTasksChange={refreshTasks} section={route.split('/')[2]} />; break
     default: content = <PageHeading title="Pagina niet gevonden" subtitle="Ga verder in je werkruimte."><a className="pill primary" href="#/home">Naar home</a></PageHeading>
   }
 

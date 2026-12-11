@@ -9,8 +9,8 @@
 - **Modellen (2026-11-30)**: `.env` zet de standaardmodellen: `CHAT_MODEL` (Ollama) en `IMAGE_MODEL` (HF). Het
   beeldmodel is ook het trainmodel (LoRA = aanpassing op één model, V16): `trainer.IMAGE_MODELS[IMAGE_MODEL]` geeft de
   ai-toolkit-instellingen. Oude LoRA's genereren op hun eigen `base_model`. `IMAGE_SIZE`/`IMAGE_STEPS` horen bij het
-  model. V36 (wens gebruiker, 2026-12-11, vervangt V20): vaste beeldmodellen in `trainer.IMAGE_MODELS` (niet aan te
-  passen) + zelf toegevoegde in tabel `custom_models` (HF diffusers-repo, alle parameters voor genereren en LoRA
+  model. V36 (wens gebruiker, 2026-12-11, vervangt V20): vaste beeldmodellen in `trainer.IMAGE_MODELS` (sinds V37
+  aan te passen + "Standaard terugzetten", niet te verwijderen) + zelf toegevoegde in tabel `custom_models` (HF diffusers-repo, alle parameters voor genereren en LoRA
   trainen). Vast taalmodel = alleen `CHAT_MODEL`; andere taalmodellen krijgen eigen Ollama-opties. Iedereen ziet en
   bewerkt toegevoegde modellen (geen eigenaar, net als de systeemprompt). Verwijderen mag: beeldmodel niet zolang er
   LoRA's op staan; taalmodel gaat ook van de nodes. Elke student kiest zijn eigen taal- en beeldmodel (pop-up in

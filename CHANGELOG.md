@@ -2,6 +2,44 @@
 
 Newest version at the top. One version per shipped change, numbered V1, V2, V3, ...
 
+## V38 - 2026-12-11
+- Instellingen opnieuw ingedeeld (wens gebruiker: "ziet er slecht uit"; koos "menu links, inhoud rechts").
+  `FrontEnd/src/pages/Settings.jsx`: menu `GROUPS` (Sparringpartner, Account, Geavanceerd) met eigen adres
+  `#/instellingen/<onderdeel>` (`App.jsx` geeft `section` mee). Onderdelen blijven gemount (`Group` met `hidden`),
+  zodat een half getypte systeemprompt niet weg is. `settings` en `useServers` zitten nu in `Settings`.
+- Rijen i.p.v. losse velden: `SettingRow` (naam, waarde, knop). Taal-/beeldmodel tonen "Standaard" of de link
+  "Standaard gebruiken"; knop heet "Wijzigen" (aria-label per model). `ModelsLoading` = skeleton-rijen.
+- Geavanceerd = systeemprompt (breder vak, regels uit `sparring.SYSTEM` passen) + GPU-servers. Storing: `Outages`
+  bij Sparringpartner, alleen voor een service die op geen enkele server draait; Vernieuwen staat per server.
+- Model-pop-up: `Dialog` kreeg `footer` (vaste knoppenbalk); `.dialog.wide` heeft een vaste hoogte, lijst en
+  instellingen scrollen apart. Lijst toont "In gebruik"/"Aangepast" als tekst, geen "Vast"-chip meer. LoRA-velden
+  zitten in `<details className="model-advanced">` (dicht, open bij toevoegen); `onInvalidCapture` klapt hem open
+  bij een fout veld. Standaard-taalmodel: velden nu disabled.
+- `FrontEnd/src/styles.css`: `.settings-layout/-nav/-group`, `.setting-row`, `.dialog-footer`, `.picker-head`,
+  `.model-advanced`; weg: `.settings-section`, `.settings-body`, `.account-row`, `.picker-actions`. Telefoon
+  (<= 760px): menu als drie gelijke knoppen boven het paneel, pop-up in één scroll.
+- `Outages` meldt ook als geen enkele server Ollama én de beeldserver samen heeft (chat werkt dan niet), ook al
+  draait elk wel ergens.
+- `Dialog` sluit zichzelf als zijn onderdeel verborgen wordt (context `GroupVisible`): een open `showModal()` in
+  een `hidden` groep (Terug-knop of menu) maakte de hele pagina onklikbaar.
+- `FrontEnd/src/services/ai.js`: `getSettings`/`listServers` geven een eigen laadfout ("Instellingen laden lukt nu
+  niet.") i.p.v. de standaard "Opslaan is mislukt". `Settings.jsx`: nieuwe `LoadError` (melding + knop "Opnieuw
+  laden") bij instellingen, systeemprompt en GPU-servers; `Settings` kreeg `load()` voor die knop.
+- Check: `cd FrontEnd && npx vite build`; browser op 1529px en 390px (iframe), alle flows doorgelopen.
+
+## V37 - 2026-12-11
+- Vaste beeldmodellen (SD 1.5, Qwen-Image 2.1, Z-Image Turbo) zijn nu aan te passen, met "Standaard terugzetten"
+  (wens gebruiker, net als de systeemprompt). `trainer.image_models()`: een `custom_models`-rij met de naam van een
+  vast model vervangt diens instellingen, `changed=True`; `_image_model_out` geeft `changed` mee.
+- `app/routes/ai.py`: `PUT /api/settings/image-models/<id>` mag ook voor vaste modellen (`_known_image_model`); nieuw
+  `POST .../<id>/reset` (alleen vaste modellen, 404 anders). DELETE op een vast model blijft 403.
+  `store.delete_custom_model` kreeg `unchoose=False`, zodat terugzetten niemands modelkeuze wist.
+- `FrontEnd/src/pages/Settings.jsx` `ImageModelForm`: geen `locked` meer; vast model toont tag "Aangepast" of
+  "Standaardinstellingen", tekstlink "Standaard terugzetten" met bevestiging bovenaan het formulier; geen
+  "Model verwijderen" voor vaste modellen. Lijst: tag "Aangepast", tooltip van "Vast" aangepast.
+  `services/ai.js`: `resetImageModel`.
+- Check: `.venv/Scripts/python.exe -m unittest tests.test_model_settings` (faalt op V36, slaagt nu).
+
 ## V36 - 2026-12-11
 - Taal- en beeldmodellen toevoegen en instellen in één pop-up (wens gebruiker; draait V20 "vaste lijst" terug).
   Backend: tabel `custom_models` (kind `image`|`chat`, voor iedereen) in `app/util/store.py` met

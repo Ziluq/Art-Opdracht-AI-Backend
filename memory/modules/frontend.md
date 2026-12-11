@@ -12,13 +12,16 @@
 - `src/pages/Sparring.jsx` — de chat (zie memory/modules/sparring.md). Vult het scherm (V32): `App` zet `.app-shell.fill`
   (100dvh) en `.main-sparring` op die route, zonder breadcrumb; gesprekken = zijbalk links, chat in de rest. Op een
   telefoon (<= 760px) zet `.app-shell.fill { height: auto }` het weer terug naar gestapeld met scrollende pagina.
-- `src/pages/Settings.jsx` — `#/instellingen` (V26): `Section`s in één `.panel.settings`. `Models` toont het huidige taal-
-  en beeldmodel + knop die `ModelPicker` opent (V36: `Dialog wide`, lijst met radio's links, instellingen rechts;
-  `ImageModelForm`/`ChatModelForm`, vast = disabled; "Gebruik dit model" slaat de keuze pas op; verwijderen bevestigt
-  in de pop-up zelf via `DeleteModel`, geen tweede dialoog). `AddModel` (taal, controleert de naam tijdens typen via
-  `/api/settings/chat-models/check`) staat in de pop-up; `Downloads` staat ook in de sectie. `Servers`,
-  `SystemPrompt` (V29, systeemprompt voor het hele platform, reset met bevestiging), `AccountSettings` (uitloggen, 2FA aan/uit, account verwijderen) met eigen `Dialog` (native `<dialog>`, padding op
-  `.dialog-body` zodat alleen een klik naast het venster sluit).
+- `src/pages/Settings.jsx` — `#/instellingen[/sparringpartner|account|geavanceerd]` (V38): menu links (`GROUPS`), één
+  `.panel.settings` met het onderdeel rechts. Alle onderdelen blijven gemount (`Group hidden`), dus een half getypte
+  systeemprompt overleeft een wissel. `Settings` laadt `settings` (tot ~10 s) en `useServers`. Rijen = `SettingRow`.
+  Sparringpartner: `Outages` (wat op geen enkele server draait, of geen server met Ollama+beeldserver samen), `Models` (Wijzigen opent `ModelPicker`).
+  `ModelPicker` = `Dialog wide` met `footer`: vaste hoogte, lijst en detail scrollen apart. `ImageModelForm`: LoRA-velden
+  in `<details className="model-advanced">`, `onInvalidCapture` klapt open (anders blokkeert een fout veld stil).
+  Vaste beeldmodellen zijn aan te passen (V37, "Standaard terugzetten"); het standaard-taalmodel is disabled.
+  Verwijderen bevestigt in de pop-up zelf (`DeleteModel`). `Dialog` sluit via context `GroupVisible`
+  als zijn groep verborgen wordt (anders blijft de pagina inert). Account: `AccountSettings`, verwijderen als laatste.
+  Geavanceerd: `SystemPrompt` + `Servers`. Dialogen: eigen `Dialog` (native `<dialog>`, padding op `.dialog-body`).
 - 2FA-routes geven 401 op een fout wachtwoord: roep ze aan met `keepSession: true` (`request()` in portfolio.js),
   anders logt de app uit. Aan- en uitzetten trekken alle sessies in: daarna altijd "Opnieuw inloggen" tonen.
 - `src/pages/Uitleg.jsx` — `#/uitleg` "Hoe het werkt" (V22): modellen van de student uit `getSettings()`, training,
@@ -49,5 +52,8 @@
 - Avatar (`.profile-dot`) toont de eerste letter van `account.username`.
 
 _Last updated: 2026-11-30, na de chat-sparringpagina (V9)._
+- Browsertest zonder de echte backend te raken: eigen backend op 8081 zonder scheduler (scratchpad-script dat
+  `app.scheduler.run` patcht) + vite met een tijdelijke config op 5174. Zelfde Postgres: snapshot `platform_settings` en
+  `custom_models` vooraf en vergelijk na afloop.
 - Testen in Chrome (2026-12-11): Browser 1 kon localhost niet openen, Browser 2 wel (keuze gebruiker). Het venster laat zich niet
   verkleinen: telefoonweergave testen met een same-origin `<iframe>` van 390px op de pagina.

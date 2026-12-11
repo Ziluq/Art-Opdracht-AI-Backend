@@ -50,7 +50,8 @@ chatvraag die bezig was, gaat terug in de wachtrij. Draai de backend met één w
 - **Trainen** (`app/util/trainer.py`): de gekozen werken gaan met een caption (triggerwoord, titel, beschrijving,
   tags) als dataset naar ai-toolkit. De node blijft bezet tot de LoRA in `LORA_DIR` staat en in `loras`.
   Trainen gebeurt op het beeldmodel van de student (Instellingen) of anders `IMAGE_MODEL`. Vaste beeldmodellen staan
-  in `trainer.IMAGE_MODELS` (SD 1.5, Qwen-Image-2.1 en Z-Image Turbo, niet aan te passen); studenten voegen er zelf
+  in `trainer.IMAGE_MODELS` (SD 1.5, Qwen-Image-2.1 en Z-Image Turbo; aan te passen en terug te zetten naar de standaard, niet te
+  verwijderen); studenten voegen er zelf
   bij (tabel `custom_models`, zie Modelinstellingen). Per model: beeldmaat, stappen, guidance en negatieve prompt om
   te genereren, en de ai-toolkit-instellingen om te trainen (arch, scheduler, resoluties, steps, lr, rank).
 - **Sparringpartner** (`app/util/sparring.py`): een `chat`-taak beantwoordt de laatste vraag in een gesprek.

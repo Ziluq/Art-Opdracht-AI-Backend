@@ -44,16 +44,35 @@ class ModelSettingsTest(unittest.TestCase):
             a = {"Authorization": "Bearer " + token["access_token"]}
             user = client.get("/auth/me", headers=a).json()["id"]
             url = "/api/settings/image-models/" + repo
+            before = store.custom_models("image").get(trainer.SD15)
             try:
-                # Vaste modellen: met hun waarden (ook de trainstandaarden), niet aan te passen of te verwijderen.
+                # Vaste modellen: met hun waarden (ook de trainstandaarden), niet te verwijderen.
                 settings = client.get("/api/settings", headers=a).json()
                 sd15 = next(m for m in settings["image_models"] if m["id"] == trainer.SD15)
                 self.assertTrue(sd15["builtin"])
                 self.assertEqual(sd15["settings"]["train"]["rank"], 32)
                 self.assertIn("sdxl", settings["image_archs"])
+                self.assertFalse(sd15["changed"])
                 fixed = "/api/settings/image-models/" + trainer.SD15
-                self.assertEqual(client.put(fixed, headers=a, json=image_model()).status_code, 403)
                 self.assertEqual(client.delete(fixed, headers=a).status_code, 403)
+
+                # Vast model aanpassen: geldt meteen, ook voor wie het gekozen heeft; terugzetten = weer de code.
+                client.put("/api/settings", headers=a, json={"image_model": trainer.SD15})
+                sd15_body = image_model(label="SD aangepast", size="512x512", steps=12, guidance_scale=None,
+                                        negative_prompt=None, train={**sd15["settings"]["train"], "rank": 8})
+                changed = client.put(fixed, headers=a, json=sd15_body)
+                self.assertEqual(changed.status_code, 200, changed.text)
+                mine = next(m for m in changed.json()["image_models"] if m["id"] == trainer.SD15)
+                self.assertEqual((mine["label"], mine["builtin"], mine["changed"]), ("SD aangepast", True, True))
+                self.assertEqual(trainer.generate_params(trainer.SD15), {"size": "512x512", "steps": 12})
+                self.assertEqual(asyncio.run(self.train_args(user, trainer.SD15, check=False))["rank"], 8)
+                self.assertEqual(client.post(fixed + "/reset", headers=a).status_code, 200)
+                back = next(m for m in client.get("/api/settings", headers=a).json()["image_models"]
+                            if m["id"] == trainer.SD15)
+                self.assertEqual((back["label"], back["changed"]), (trainer.IMAGE_MODELS[trainer.SD15]["label"], False))
+                self.assertEqual(trainer.generate_params(trainer.SD15), {"size": "512x512", "steps": 20})
+                self.assertEqual(store.image_model(user), trainer.SD15)  # terugzetten haalt de keuze niet weg
+                self.assertEqual(client.post("/api/settings/image-models/niet/hier/reset", headers=a).status_code, 404)
 
                 # Toevoegen: bestaat het niet op Hugging Face, foute maat, onbekende arch of al in de lijst: geweigerd.
                 new = "/api/settings/image-models"
@@ -114,11 +133,15 @@ class ModelSettingsTest(unittest.TestCase):
                 self.assertNotIn("eigen-taal:8b", gone.json()["chat_options"])
                 self.assertEqual(client.get("/api/settings").status_code, 401)
             finally:
+                if before is None:
+                    store.delete_custom_model("image", trainer.SD15, unchoose=False)
+                else:  # de echte database: een eigen aanpassing van SD 1.5 terugzetten zoals hij was
+                    store.save_custom_model("image", trainer.SD15, before["label"], before["settings"])
                 store.delete_custom_model("image", repo)
                 store.delete_custom_model("chat", "eigen-taal:8b")
                 client.delete("/auth/me", headers=a)
 
-    async def train_args(self, user, repo):
+    async def train_args(self, user, repo, check=True):
         with tempfile.TemporaryDirectory() as tmp:
             items = []
             for i in range(trainer.MIN_WORKS):
@@ -133,6 +156,8 @@ class ModelSettingsTest(unittest.TestCase):
             ):
                 await trainer._start(task, 0)
         kw = train.await_args.kwargs
+        if not check:
+            return kw
         self.assertEqual((kw["steps"], kw["lr"], kw["rank"], kw["scheduler"], kw["resolution"]),
                          (1500, 2e-4, 16, "ddpm", [1024]))
         self.assertEqual(kw["model"]["name_or_path"], repo)

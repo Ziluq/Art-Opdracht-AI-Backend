@@ -337,12 +337,13 @@ def save_custom_model(kind, name, label, settings):
          " DO UPDATE SET label = EXCLUDED.label, settings = EXCLUDED.settings", kind, name, label, Jsonb(settings))
 
 
-def delete_custom_model(kind, name):
+def delete_custom_model(kind, name, unchoose=True):
     """Geeft True als er een rij weg is. Wie het model gekozen had, krijgt weer de standaard (ook als het later
-    opnieuw wordt toegevoegd)."""
+    opnieuw wordt toegevoegd), behalve met unchoose=False (een vast model terugzetten: dat blijft bestaan)."""
     column = {"image": "image_model", "chat": "chat_model"}[kind]
     with _db() as conn:
-        conn.execute(f"UPDATE users SET {column} = NULL WHERE {column} = %s", (name,))
+        if unchoose:
+            conn.execute(f"UPDATE users SET {column} = NULL WHERE {column} = %s", (name,))
         return conn.execute("DELETE FROM custom_models WHERE kind = %s AND name = %s", (kind, name)).rowcount > 0
 
 

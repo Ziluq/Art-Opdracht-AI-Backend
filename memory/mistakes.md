@@ -88,3 +88,6 @@
   testen kan er niet mee. Gebruik een eigen `httpx.AsyncBaseTransport` (zie `tests/test_gpu.py`).
 - **2026-12-08** — Een backend-container zonder volume `./data` verliest de geüploade beelden bij `docker rm`; de
   database-rij blijft en de kaart toont een kapot beeld. Bij een tijdelijke teststack niet aanzien voor een bug.
+- **2026-12-11** — Een open `<dialog>` via `showModal()` in een groep met `hidden` blijft modal: de rest van de pagina is
+  inert, maar je ziet de dialoog niet (Terug-knop of menuwissel op Instellingen). Opgelost in V38: `Dialog` in
+  `Settings.jsx` leest context `GroupVisible` en roept `onClose` als zijn groep verborgen wordt.

@@ -244,9 +244,9 @@ def _adding(kind, name):
 
 
 def _image_model_out(model_id, m):
-    settings = {k: v for k, v in m.items() if k not in ("label", "builtin")}
+    settings = {k: v for k, v in m.items() if k not in ("label", "builtin", "changed")}
     settings["train"] = {**trainer.TRAIN_DEFAULTS, **settings["train"]}  # vaste modellen hebben die niet
-    return {"id": model_id, "label": m["label"], "builtin": m["builtin"], "settings": settings}
+    return {"id": model_id, "label": m["label"], "builtin": m["builtin"], "changed": m["changed"], "settings": settings}
 
 
 @router.get("/settings")
@@ -336,24 +336,34 @@ async def add_image_model(user_id: User, body: NewImageModelIn):
     return await get_settings(user_id)
 
 
-def _custom_image_model(model_id):
-    if model_id in trainer.IMAGE_MODELS:
-        raise HTTPException(403, "Dit is een vast beeldmodel; dat kun je niet aanpassen.")
-    if model_id not in store.custom_models("image"):
+def _known_image_model(model_id):
+    if model_id not in trainer.image_models():
         raise HTTPException(404, "Dit beeldmodel bestaat niet.")
 
 
 @router.put("/settings/image-models/{model_id:path}")
 async def save_image_model(user_id: User, model_id: str, body: ImageModelIn):
-    _custom_image_model(model_id)
+    """Ook voor een vast model: dat krijgt een eigen rij, die /reset weer weghaalt."""
+    _known_image_model(model_id)
     store.save_custom_model("image", model_id, body.label, body.settings(model_id))
+    return await get_settings(user_id)
+
+
+@router.post("/settings/image-models/{model_id:path}/reset")
+async def reset_image_model(user_id: User, model_id: str):
+    """Een vast model terug naar zijn standaardinstellingen. Wie het gekozen had, houdt het."""
+    if model_id not in trainer.IMAGE_MODELS:
+        raise HTTPException(404, "Alleen een vast beeldmodel heeft standaardinstellingen.")
+    store.delete_custom_model("image", model_id, unchoose=False)
     return await get_settings(user_id)
 
 
 @router.delete("/settings/image-models/{model_id:path}")
 async def delete_image_model(user_id: User, model_id: str):
     """Alleen zonder LoRA's erop: een LoRA maakt altijd beelden met zijn eigen basismodel."""
-    _custom_image_model(model_id)
+    if model_id in trainer.IMAGE_MODELS:
+        raise HTTPException(403, "Een vast beeldmodel kun je niet verwijderen, wel terugzetten naar de standaard.")
+    _known_image_model(model_id)
     if n := store.loras_on(model_id):
         loras = "is 1 LoRA" if n == 1 else f"zijn {n} LoRA's"
         raise HTTPException(409, f"Er {loras} op dit model getraind. Verwijder die eerst.")

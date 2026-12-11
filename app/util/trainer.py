@@ -19,7 +19,8 @@ from app.util.inference import toolkit
 
 log = logging.getLogger(__name__)
 
-# De vaste beeldmodellen (niet aan te passen), met alles wat ze nodig hebben: beeldmaat en stappen om te genereren,
+# De vaste beeldmodellen met hun standaardinstellingen (een aanpassing staat in store.custom_models("image")): beeldmaat
+# en stappen om te genereren,
 # en onder "train" de ai-toolkit-instellingen voor een LoRA: model-blok, scheduler, resoluties, sample-guidance en
 # optioneel steps/lr/rank (anders STEPS en de standaard van toolkit.train). arch komt uit ai-toolkit (ModelArch).
 # Studenten voegen er in Instellingen zelf bij (store.custom_models("image"), zelfde vorm); zie image_models().
@@ -67,10 +68,12 @@ POLL_SECONDS = 15
 
 
 def image_models():
-    """Alle beeldmodellen: de zelf toegevoegde en de vaste (builtin=True). Een vaste naam wint altijd."""
-    custom = {name: {"label": m["label"], **m["settings"], "builtin": False}
-              for name, m in store.custom_models("image").items()}
-    return {**custom, **{name: {**m, "builtin": True} for name, m in IMAGE_MODELS.items()}}
+    """Alle beeldmodellen: de zelf toegevoegde en de vaste (builtin=True). Een rij met de naam van een vast model
+    vervangt diens instellingen helemaal (changed=True); weg = terug naar IMAGE_MODELS."""
+    rows = {name: {"label": m["label"], **m["settings"]} for name, m in store.custom_models("image").items()}
+    custom = {name: {**m, "builtin": False, "changed": False} for name, m in rows.items() if name not in IMAGE_MODELS}
+    return {**custom, **{name: {**rows.get(name, m), "builtin": True, "changed": name in rows}
+                         for name, m in IMAGE_MODELS.items()}}
 
 
 def generate_params(model):
